@@ -250,10 +250,12 @@ class ReplyListener : NotificationListenerService() {
             CarMirror.mirror(this, sbn.key, who, text, if (group) (style?.conversationTitle?.toString() ?: sender) else null, reply, read, icon, n.contentIntent)
         }
         // כל אפליקציה שמגיעה לגלולה: ברכב ההודעות שלה קופצות, ובטלפון רק הגלולה (בלי החלון הקופץ שלה)
+        // האם ההודעה הזאת עצמה קפצה (לפי איך שהיא באמת פורסמה, לפני שמשנים משהו בערוץ)
+        val popped = runCatching { CarPopup.popsNow(this, sbn) }.getOrDefault(false)
         runCatching { CarPopup.seen(this, sbn.packageName, n.channelId) }
         NotchOverlay.notificationPosted(sbn.key, color, m)
         // מחוברים לרכב: ההודעה קופצת ברכב ובטלפון כבר קופץ החלון של האפליקציה עצמה, אז בלי הגלולה (אחרת פעמיים)
-        if (runCatching { CarPopup.popsNow(this, sbn.packageName, n.channelId) }.getOrDefault(false)) return
+        if (popped) return
         LivePill.showMessage(pillTitle, pillText, color, n.contentIntent, msg = m, burst = count > 1)
         // המסך כבוי: "תמיד מופעל" של קיצורים מדליק לרגע מסך שחור ומראה את ההודעה בגלולה
         Aod.message(this) { LivePill.showMessage(pillTitle, pillText, color, n.contentIntent, msg = m) }

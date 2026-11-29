@@ -81,30 +81,39 @@ object CarPopup {
         // וואטסאפ: ערוצי צ'אט. טלגרם: ערוצי פרטי / קבוצות / ערוצים (לטלגרם אין "chat" בשם)
         (id.contains("chat", true) || id.contains("group", true) || id.contains("channel", true) || id.contains("private", true))
 
+    /** ערוץ שאסור לגעת בו: שקט בכוונה (צ'אט מושתק), או לא הודעות (גיבוי, סטטוסים, פרסומות) */
+    private fun quietId(id: String) = listOf("silent", "mute", "backup", "status", "call", "voip", "other", "sale", "promo", "internal", "critical", "media")
+        .any { id.contains(it, true) }
+
     /**
      * כל אפליקציה שקיצורים מראה ממנה הודעה בגלולה: זוכרים את ערוץ ההתראה שלה (בדיוק אותו ערוץ, לא לפי שם),
-     * ומעכשיו גם הוא קופץ רק ברכב ובטלפון יש רק את הגלולה
+     * ומעכשיו גם הוא קופץ רק ברכב ובטלפון יש רק את הגלולה.
+     * רק ערוץ שבאמת מתריע (עם צליל / קופץ). ערוץ שקט נשאר שקט, גם ברכב
      */
     fun seen(l: NotificationListenerService, pkg: String, channel: String?) {
-        if (channel == null || pkg == l.packageName || !on(l)) return
+        if (channel == null || pkg == l.packageName || !on(l) || quietId(channel)) return
+        val ch = runCatching { l.getNotificationChannels(pkg, android.os.Process.myUserHandle()) }.getOrNull()
+            ?.firstOrNull { it.id == channel } ?: return
+        if (ch.importance < NotificationManager.IMPORTANCE_DEFAULT) return
         val key = "$pkg|$channel"
         val known = sp(l).getStringSet("known", emptySet()) ?: emptySet()
         if (key !in known) sp(l).edit().putStringSet("known", known + key).apply()
         runCatching { if (CarMirror.connected(l)) boost(l) else calm(l) }
     }
 
-    /** עכשיו ברכב, והחלון הקופץ של הערוץ הזה באמת דלוק (אז הוא קופץ גם בטלפון, ואין צורך בגלולה) */
-    fun popsNow(l: NotificationListenerService, pkg: String, channel: String?): Boolean {
-        if (channel == null || !on(l) || !CarMirror.connected(l)) return false
-        val ch = l.getNotificationChannels(pkg, android.os.Process.myUserHandle()).firstOrNull { it.id == channel } ?: return false
-        return ch.importance >= NotificationManager.IMPORTANCE_HIGH
+    /** ברכב, וההודעה הזאת עצמה פורסמה כקופצת (אז היא קופצת גם בטלפון, ואין צורך בגלולה) */
+    fun popsNow(l: NotificationListenerService, sbn: android.service.notification.StatusBarNotification): Boolean {
+        if (!on(l) || !CarMirror.connected(l)) return false
+        val r = NotificationListenerService.Ranking()
+        if (!l.currentRanking.getRanking(sbn.key, r)) return false
+        return r.importance >= NotificationManager.IMPORTANCE_HIGH
     }
 
     private fun known(c: Context) = sp(c).getStringSet("known", emptySet()) ?: emptySet()
     private fun packages(c: Context) = (apps + known(c).map { it.substringBefore("|") }).distinct()
     /** הערוץ הזה בשליטה כאן: ערוצי הודעות של וואטסאפ וטלגרם, או ערוץ שכבר הראינו ממנו גלולה */
     private fun mine(c: Context, pkg: String, id: String) =
-        "$pkg|$id" in known(c) || (pkg in apps && isChat(id))
+        !quietId(id) && ("$pkg|$id" in known(c) || (pkg in apps && isChat(id)))
 
     /** מחוברים לרכב: מדליקים את החלון הקופץ להודעות של וואטסאפ (רק מה שהיה "התראה" בלי חלון קופץ) */
     fun boost(l: NotificationListenerService) {
@@ -112,6 +121,8 @@ object CarPopup {
         if (!approved(l)) { note(l, "❌ אין אישור חד-פעמי"); return }
         val user = android.os.Process.myUserHandle()
         val saved = (sp(l).getStringSet("saved", emptySet()) ?: emptySet()).toMutableSet()
+        // כל ערוץ מודלק רק פעם אחת בכל נסיעה: אם וואטסאפ מחזיר אותו בעצמו, לא נלחמים בו (כל שינוי גורם לוואטסאפ לשלוח שוב את ההודעה האחרונה)
+        val drive = (sp(l).getStringSet("drive", emptySet()) ?: emptySet()).toMutableSet()
         var changed = 0
         var high = 0
         var err: String? = null
@@ -122,8 +133,8 @@ object CarPopup {
             chans.filter { mine(l, pkg, it.id) }.forEach { ch ->
                 when {
                     ch.importance >= NotificationManager.IMPORTANCE_HIGH -> high++
-                    // "חסום" (NONE) נשאר חסום. כל השאר (שקט / התראה בלי קפיצה) עולה לקפיצה
-                    ch.importance > NotificationManager.IMPORTANCE_NONE -> {
+                    // רק "התראה בלי קפיצה" עולה לקפיצה. שקט וחסום נשארים כמו שהם
+                    ch.importance == NotificationManager.IMPORTANCE_DEFAULT && drive.add("$pkg|${ch.id}") -> {
                         // זוכרים מה היה, כדי להחזיר בדיוק את זה
                         if (saved.none { it.startsWith("$pkg|${ch.id}|") }) saved += "$pkg|${ch.id}|${ch.importance}"
                         ch.importance = NotificationManager.IMPORTANCE_HIGH
@@ -134,7 +145,7 @@ object CarPopup {
                 }
             }
         }
-        sp(l).edit().putStringSet("saved", saved).apply()
+        sp(l).edit().putStringSet("saved", saved).putStringSet("drive", drive).apply()
         note(l, when {
             err != null -> "❌ אנדרואיד לא נתן לשנות: $err"
             changed > 0 -> "✅ הודלק חלון קופץ ל-$changed ערוצי הודעות"
@@ -261,8 +272,48 @@ object CarPopup {
         sp(l).edit().remove("lowered").apply()
     }
 
+    /**
+     * תיקון חד-פעמי: גרסאות קודמות הדליקו קפיצה גם לערוצים שקטים (צ'אט מושתק, גיבוי, סטטוסים, פרסומות).
+     * מחזירים אותם בדיוק כמו שהיו, ושוכחים אותם
+     */
+    private fun repair(l: NotificationListenerService) {
+        if (sp(l).getBoolean("repair2", false)) return
+        val user = android.os.Process.myUserHandle()
+        val saved = (sp(l).getStringSet("saved", emptySet()) ?: emptySet()).toMutableSet()
+        val bad = mutableSetOf<String>()
+        saved.toList().forEach { e ->
+            val parts = e.split("|")
+            if (parts.size != 3) return@forEach
+            val (pkg, id, imp) = parts
+            val orig = imp.toIntOrNull() ?: return@forEach
+            if (orig >= NotificationManager.IMPORTANCE_DEFAULT && !quietId(id)) return@forEach
+            val ch = runCatching { l.getNotificationChannels(pkg, user) }.getOrNull()?.firstOrNull { it.id == id }
+            if (ch != null && ch.importance >= NotificationManager.IMPORTANCE_HIGH) {
+                ch.importance = orig
+                runCatching { l.updateNotificationChannel(pkg, user, ch) }
+            }
+            saved -= e
+            bad += "$pkg|$id"
+        }
+        // ערוצים "חשובים" (למשל התראות קריטיות) שהורדנו בטלפון: חוזרים לקפוץ
+        val lowered = (sp(l).getStringSet("lowered", emptySet()) ?: emptySet()).toMutableSet()
+        lowered.toList().filter { quietId(it.substringAfter("|")) }.forEach { e ->
+            val pkg = e.substringBefore("|"); val id = e.substringAfter("|")
+            val ch = runCatching { l.getNotificationChannels(pkg, user) }.getOrNull()?.firstOrNull { it.id == id }
+            if (ch != null && ch.importance == NotificationManager.IMPORTANCE_DEFAULT) {
+                ch.importance = NotificationManager.IMPORTANCE_HIGH
+                runCatching { l.updateNotificationChannel(pkg, user, ch) }
+            }
+            lowered -= e
+        }
+        val known = (sp(l).getStringSet("known", emptySet()) ?: emptySet()).filter { it !in bad && !quietId(it.substringAfter("|")) }.toSet()
+        sp(l).edit().putStringSet("saved", saved).putStringSet("lowered", lowered).putStringSet("known", known)
+            .putBoolean("repair2", true).apply()
+    }
+
     /** כל בדיקה של מצב הרכב: מחוברים = קופץ ברכב, לא מחוברים = בטלפון רק הגלולה */
     fun sync(l: NotificationListenerService) {
-        runCatching { if (CarMirror.connected(l)) boost(l) else { restore(l); calm(l) } }
+        runCatching { repair(l) }
+        runCatching { if (CarMirror.connected(l)) boost(l) else { sp(l).edit().remove("drive").apply(); restore(l); calm(l) } }
     }
 }
