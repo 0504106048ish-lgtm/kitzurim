@@ -666,12 +666,23 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                 Modifier
                     .align(Alignment.BottomStart)
                     .padding(18.dp)
-                    .size(58.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .size(66.dp)
+                    .clip(RoundedCornerShape(22.dp))
                     .background(G)
                     .clickable { keypad = true },
                 contentAlignment = Alignment.Center,
-            ) { Text("⌨︎", color = Color(0xFF04261A), fontSize = 24.sp) }
+            ) {
+                // 9 נקודות של מקשים (3x3), כמו בסמסונג
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    repeat(3) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            repeat(3) {
+                                Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF04261A)))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
