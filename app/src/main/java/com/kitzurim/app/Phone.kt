@@ -128,10 +128,25 @@ object Calls {
         service?.setMuted(!muted)
     }
 
+    /**
+     * בחרת רמקול: נשאר על רמקול עד סוף השיחה. (בבלוטוס, כשהצד השני עונה, הטלפון מעביר לבד חזרה לבלוטוס.
+     *  אז מחזירים לרמקול, עד שאתה עצמך בוחר משהו אחר)
+     */
+    var wantSpeaker = false
+    /** כמה פעמים כבר החזרנו לרמקול בשיחה הזו (שלא ניתקע בלולאה אם הטלפון מסרב) */
+    var speakerFixes = 0
+
     fun toggleSpeaker() {
-        service?.setAudioRoute(
-            if (route == CallAudioState.ROUTE_SPEAKER) CallAudioState.ROUTE_WIRED_OR_EARPIECE else CallAudioState.ROUTE_SPEAKER
-        )
+        val on = route != CallAudioState.ROUTE_SPEAKER
+        wantSpeaker = on
+        service?.setAudioRoute(if (on) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_WIRED_OR_EARPIECE)
+    }
+
+    /** הקול עבר למקום אחר בלי שבחרת (למשל לבלוטוס כשענו): אם בחרת רמקול, מחזירים אליו */
+    fun keepSpeaker() {
+        if (!wantSpeaker || list.isEmpty() || route == CallAudioState.ROUTE_SPEAKER || speakerFixes >= 6) return
+        speakerFixes++
+        service?.setAudioRoute(CallAudioState.ROUTE_SPEAKER)
     }
 
     /** הצלצול של השיחה הנכנסת הושתק (השיחה ממשיכה לצלצל בשקט) */
@@ -145,6 +160,7 @@ object Calls {
 
     /** בלוטוס: מעבירים את השיחה לאוזניות/לרכב, או מחזירים לטלפון */
     fun toggleBluetooth() {
+        wantSpeaker = false
         service?.setAudioRoute(
             if (route == CallAudioState.ROUTE_BLUETOOTH) CallAudioState.ROUTE_WIRED_OR_EARPIECE else CallAudioState.ROUTE_BLUETOOTH
         )
@@ -221,6 +237,8 @@ class KitzInCallService : InCallService() {
         if (Calls.state(call) == Call.STATE_ACTIVE && call !in Calls.answeredAt) {
             Calls.answeredAt[call] = System.currentTimeMillis()
         }
+        // ענו: הטלפון מעביר לפעמים את הקול לבלוטוס. אם בחרת רמקול, חוזר לרמקול
+        if (Calls.state(call) == Call.STATE_ACTIVE) Calls.keepSpeaker()
         Calls.changed()
         CallNotif.update(this)
         Proximity.update(this)
@@ -254,6 +272,8 @@ class KitzInCallService : InCallService() {
         Calls.changed()
         Proximity.update(this)
         if (Calls.list.isEmpty()) {
+            Calls.wantSpeaker = false
+            Calls.speakerFixes = 0
             // השיחה נגמרה: ההקלטה נעצרת ונשמרת
             CallRecorder.stop(this)
             CallNotif.cancel(this)
@@ -267,6 +287,7 @@ class KitzInCallService : InCallService() {
         Calls.muted = audioState.isMuted
         Calls.route = audioState.route
         Calls.routes = audioState.supportedRouteMask
+        Calls.keepSpeaker()
         Proximity.update(this)
         Calls.changed()
         // ההשתקה או הרמקול השתנו: הכפתורים בהתראה נצבעים לפי המצב החדש

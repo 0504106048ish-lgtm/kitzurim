@@ -11,6 +11,7 @@ import android.telecom.TelecomManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -880,12 +881,18 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
             }
         }
         // המספר שהוקלד. הקשה עליו מחזירה את המקשים, ולחיצה ארוכה מדביקה מספר שהועתק
-        Text(
-            number.ifEmpty { " " },
-            color = Color.White,
-            fontSize = if (number.length > 12) 28.sp else 36.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
+        // פס מהבהב בסוף המספר (כמו בשדה כתיבה): רואים איפה המספר נכתב ולאן אפשר להדביק
+        val blink = androidx.compose.animation.core.rememberInfiniteTransition(label = "caret").animateFloat(
+            1f, 0f,
+            androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.keyframes { durationMillis = 1000; 1f at 0; 1f at 499; 0f at 500; 0f at 999 },
+            ),
+            label = "caret",
+        )
+        val numSize = if (number.length > 12) 28.sp else 36.sp
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp).combinedClickable(
                 onClick = { openPad() },
                 onLongClick = {
@@ -896,7 +903,19 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                     if (pasted.isNotEmpty()) { number = pasted; openPad(); buzz() } else Actions.toast(ctx, "אין מספר להדביק")
                 },
             ),
-        )
+        ) {
+            // המספר נכתב משמאל לימין, אז הפס תמיד מימין לספרה האחרונה
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (number.isNotEmpty()) Text(number, color = Color.White, fontSize = numSize, maxLines = 1)
+                    Box(
+                        Modifier.padding(start = 2.dp).width(2.5.dp).height(if (number.length > 12) 32.dp else 40.dp)
+                            .graphicsLayer { alpha = blink.value }
+                            .background(Color(0xFF4FB3FF), RoundedCornerShape(2.dp))
+                    )
+                }
+            }
+        }
         if (unknown) {
             Text(
                 "＋ הוסף לאנשי קשר",
