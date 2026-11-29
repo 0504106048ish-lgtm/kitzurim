@@ -448,6 +448,28 @@ fun HomeScreen(resumes: Int) {
                         color = scheme.onSurfaceVariant,
                     )
                     ColorLine("💬 הודעות", "msg", 0xFF25D366.toInt(), "לפי האפליקציה")
+                    // צבע לכל אפליקציה בנפרד (למשל וואטסאפ ביזנס בכתום): קובע גם אם בחרת צבע להודעות, וגם במקום הצבע מהתמונה
+                    val msgApps = remember {
+                        listOf(
+                            "com.whatsapp" to 0xFF25D366.toInt(),
+                            "com.whatsapp.w4b" to 0xFF25D366.toInt(),
+                            "org.telegram.messenger" to 0xFF2AABEE.toInt(),
+                            "com.google.android.apps.messaging" to 0xFF4C8DF6.toInt(),
+                            "com.samsung.android.messaging" to 0xFF4C8DF6.toInt(),
+                            "com.google.android.gm" to 0xFFEA4335.toInt(),
+                            "com.facebook.orca" to 0xFF0A7CFF.toInt(),
+                            "com.instagram.android" to 0xFFE1306C.toInt(),
+                        ).mapNotNull { (pkg, col) ->
+                            val name = runCatching {
+                                ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
+                            }.getOrNull() ?: return@mapNotNull null
+                            Triple(pkg, if (pkg == "com.whatsapp.w4b" && !name.contains("Business", true)) "$name ביזנס" else name, col)
+                        }
+                    }
+                    if (msgApps.isNotEmpty()) {
+                        Text("צבע לכל אפליקציה:", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                        msgApps.forEach { (pkg, name, col) -> ColorLine("   • $name", "app_$pkg", col, "רגיל") }
+                    }
                     ColorLine("📞 שיחות", "call", 0xFF2AD49A.toInt())
                     ColorLine("🎵 מוזיקה", "music", 0xFFB388FF.toInt())
                     ColorLine("🧭 ניווט", "nav", 0xFF33CCFF.toInt())

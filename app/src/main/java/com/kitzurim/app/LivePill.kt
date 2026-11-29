@@ -86,7 +86,9 @@ object LivePill {
         if (burst && kind == "msg" && msg?.key != null && msg.key == shownKey) instantNext = true
         // הצבע של המסגרת: מתוך התמונה של מי ששלח (כל אחד נראה אחרת)
         val photo = msg?.photo
-        val frame = if (photo != null && NotchPrefs.pillPhotoColor(s)) vivid(photo) ?: color else color
+        // בחרת צבע לאפליקציה: המסגרת בצבע הזה (לא לפי התמונה)
+        val ownApp = msg?.pkg?.let { NotchPrefs.customColor(s, "app_$it") } != null
+        val frame = if (photo != null && NotchPrefs.pillPhotoColor(s) && !ownApp) vivid(photo) ?: color else color
         // שורה אחת בשורת המצב (לא יורדת): מימין לחור השם, ובקצה התמונה (או העיגול עם האות).
         // משמאל לחור ההודעה, שזזה פעם אחת לאט עד הסוף. הקשה פותחת
         // הודעה עם ירידת שורה (למשל טקסט ואחריו קישור): הכל בשורה אחת רצה, בלי שתי שורות זו על זו

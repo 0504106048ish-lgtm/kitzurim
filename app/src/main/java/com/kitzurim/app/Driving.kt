@@ -157,9 +157,11 @@ class ReplyListener : NotificationListenerService() {
             NotchPrefs.setMediaChannel(this, sbn.packageName, n.channelId)
         }
         if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
-        val appColor = lightColors[sbn.packageName]
+        // צבע שבחרת לאפליקציה הזו (למשל וואטסאפ ביזנס בכתום): הוא קובע, לפני הכל
+        val ownColor = NotchPrefs.customColor(this, "app_${sbn.packageName}")
+        val appColor = ownColor ?: lightColors[sbn.packageName]
             ?: if (n.category == Notification.CATEGORY_MESSAGE && n.color != 0) n.color else return
-        val color = NotchPrefs.tint(this, "msg", appColor)
+        val color = ownColor ?: NotchPrefs.tint(this, "msg", appColor)
 
         // הגלולה החיה: מי שלח ומה כתב (לא מה ששלחת אתה)
         val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
