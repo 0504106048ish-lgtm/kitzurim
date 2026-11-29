@@ -100,6 +100,9 @@ class CallActivity : ComponentActivity() {
         // הרקע של החלון באותו צבע כהה של מסך השיחה, כדי שלא יהבהב שחור לפני שהמסך מצויר
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.rgb(11, 13, 19)))
         neonBars()
+        // ביישומים האחרונים: "המשך שיחה" (נעלם לבד כשהשיחה נגמרת)
+        @Suppress("DEPRECATION")
+        setTaskDescription(android.app.ActivityManager.TaskDescription("המשך שיחה"))
         // תצוגה מקדימה מההגדרות: שיחה לדוגמא, ואז "להפעיל" או "לא עכשיו"
         if (intent?.getBooleanExtra(PREVIEW, false) == true) {
             preview = true
@@ -107,7 +110,7 @@ class CallActivity : ComponentActivity() {
                 KitzurimTheme {
                     PreviewScreen(
                         onEnable = { Calls.requestDefault(this) },
-                        onClose = { finish() },
+                        onClose = { finishAndRemoveTask() },
                     )
                 }
             }
@@ -136,7 +139,7 @@ class CallActivity : ComponentActivity() {
                     moveTaskToBack(true)
                     noSystemAnim()
                 } else {
-                    finish()
+                    finishAndRemoveTask()
                 }
             }
         })
@@ -159,7 +162,7 @@ class CallActivity : ComponentActivity() {
                 // הקיצור "טלפון" והווידג'ט של המועדפים: הטלפון שואל אם להוסיף אותם למסך הבית
                 if (NotchPrefs.dialerHome(this)) DialerHome.install(applicationContext)
             }
-            finish()
+            finishAndRemoveTask()
         }
     }
 
@@ -722,9 +725,11 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                 }
                 androidx.compose.foundation.layout.Row(
                     Modifier
-                        .padding(top = 10.dp, start = 28.dp, end = 28.dp)
+                        .padding(top = 10.dp, bottom = 6.dp, start = 28.dp, end = 28.dp)
                         .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
                         .background(Color.White.copy(alpha = 0.10f))
+                        // הקשה: פותחת את הצ'אט שלו בוואטסאפ (או בוואטסאפ עסקי, מאיפה שההודעה הגיעה)
+                        .clickable { openChat(ctxIcon, v.lastMsg.first, v.number) }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -736,14 +741,20 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                         )
                         androidx.compose.foundation.layout.Spacer(Modifier.width(7.dp))
                     }
+                    // שורה אחת בלבד: ההודעה נחתכת ב"…", והזמן תמיד נשאר גלוי בסוף
+                    val full = v.lastMsg.second
+                    val cut = full.lastIndexOf(" · ")
+                    val msgText = if (cut > 0) full.substring(0, cut) else full
+                    val whenText = if (cut > 0) full.substring(cut) else ""
                     Text(
-                        v.lastMsg.second,
+                        msgText.replace('\n', ' '),
                         color = Color.White.copy(alpha = 0.85f),
                         fontSize = 13.sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (whenText.isNotEmpty()) Text(whenText, color = Color.White.copy(alpha = 0.5f), fontSize = 13.sp, maxLines = 1, softWrap = false)
                 }
             }
             if (!v.ringing) {
@@ -1312,4 +1323,29 @@ private fun CallButtonsEditor(onDone: () -> Unit) {
             Spacer(Modifier.height(50.dp))
         }
     }
+}
+
+/** פותח את הצ'אט של המספר בוואטסאפ (pkg = וואטסאפ או וואטסאפ עסקי). אם המסך נעול, קודם מבקש לפתוח אותו */
+private fun openChat(ctx: android.content.Context, pkg: String, number: String?) {
+    val digits = number?.filter { it.isDigit() }.orEmpty()
+    val intl = when {
+        digits.isEmpty() -> ""
+        digits.startsWith("00") -> digits.drop(2)
+        digits.startsWith("0") -> "972" + digits.drop(1)
+        else -> digits
+    }
+    val go = {
+        val i = if (intl.isNotEmpty())
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/$intl")).setPackage(pkg)
+        else ctx.packageManager.getLaunchIntentForPackage(pkg)
+        i?.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { if (i != null) ctx.startActivity(i) }
+    }
+    val act = ctx as? android.app.Activity
+    val km = ctx.getSystemService(android.app.KeyguardManager::class.java)
+    if (act != null && km?.isKeyguardLocked == true && Build.VERSION.SDK_INT >= 26) {
+        km.requestDismissKeyguard(act, object : android.app.KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() { go() }
+        })
+    } else go()
 }

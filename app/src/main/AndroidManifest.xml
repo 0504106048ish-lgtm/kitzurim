@@ -188,7 +188,7 @@
         <activity
             android:name=".CallActivity"
             android:exported="false"
-            android:excludeFromRecents="true"
+            android:excludeFromRecents="false"
             android:launchMode="singleTask"
             android:taskAffinity="com.kitzurim.app.call"
             android:showWhenLocked="true"
