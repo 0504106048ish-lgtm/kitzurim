@@ -98,12 +98,12 @@ object CarPopup {
         val key = "$pkg|$channel"
         val known = sp(l).getStringSet("known", emptySet()) ?: emptySet()
         if (key !in known) sp(l).edit().putStringSet("known", known + key).apply()
-        runCatching { if (CarMirror.connected(l)) boost(l) else calm(l) }
+        runCatching { if (inCar(l)) boost(l) else calm(l) }
     }
 
     /** ברכב, וההודעה הזאת עצמה פורסמה כקופצת (אז היא קופצת גם בטלפון, ואין צורך בגלולה) */
     fun popsNow(l: NotificationListenerService, sbn: android.service.notification.StatusBarNotification): Boolean {
-        if (!on(l) || !CarMirror.connected(l)) return false
+        if (!on(l) || !inCar(l)) return false
         val r = NotificationListenerService.Ranking()
         if (!l.currentRanking.getRanking(sbn.key, r)) return false
         return r.importance >= NotificationManager.IMPORTANCE_HIGH
@@ -314,6 +314,27 @@ object CarPopup {
     /** כל בדיקה של מצב הרכב: מחוברים = קופץ ברכב, לא מחוברים = בטלפון רק הגלולה */
     fun sync(l: NotificationListenerService) {
         runCatching { repair(l) }
-        runCatching { if (CarMirror.connected(l)) boost(l) else { sp(l).edit().remove("drive").apply(); restore(l); calm(l) } }
+        runCatching {
+            if (inCar(l)) {
+                boost(l)
+                // הרכב "נעלם" לרגע: בודקים שוב אחרי 3 דקות אם באמת התנתקנו
+                if (!CarMirror.connected(l)) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ listener?.let { sync(it) } }, 185_000)
+            } else { sp(l).edit().remove("drive").apply(); restore(l); calm(l) }
+        }
+    }
+
+    /**
+     * ברכב: אנדרואיד אוטו "מתנתק" לפעמים לכמה שניות באמצע נסיעה. כל ניתוק כזה הוריד והעלה מחדש את הקפיצה של וואטסאפ,
+     * ווואטסאפ שלח שוב את ההודעה האחרונה (שוב ושוב בטלפון, וריקה עם צפצוף ברכב). לכן נחשבים מנותקים רק אחרי 3 דקות בלי רכב
+     */
+    private fun inCar(c: Context): Boolean {
+        val p = sp(c)
+        if (CarMirror.connected(c)) { p.edit().putBoolean("wasCar", true).remove("offSince").apply(); return true }
+        if (!p.getBoolean("wasCar", false)) return false
+        val now = System.currentTimeMillis()
+        val off = p.getLong("offSince", 0L).takeIf { it > 0 } ?: now.also { p.edit().putLong("offSince", it).apply() }
+        if (now - off < 180_000) return true
+        p.edit().putBoolean("wasCar", false).remove("offSince").apply()
+        return false
     }
 }

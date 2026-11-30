@@ -112,6 +112,22 @@ object PhoneBook {
 
     fun recents(ctx: Context): List<PhoneEntry> = log(ctx, null, null, 80)
 
+    /** השיחות האחרונות עם מספר אחד: (סוג, זמן, משך בשניות) */
+    fun withNumber(ctx: Context, number: String, max: Int = 30): List<Triple<Int, Long, Long>> {
+        val d = number.filter { it.isDigit() }.takeLast(9)
+        if (d.length < 5 || !can(ctx, Manifest.permission.READ_CALL_LOG)) return emptyList()
+        val out = ArrayList<Triple<Int, Long, Long>>()
+        runCatching {
+            ctx.contentResolver.query(
+                CallLog.Calls.CONTENT_URI,
+                arrayOf(CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION),
+                CallLog.Calls.NUMBER + " LIKE ?", arrayOf("%$d"),
+                CallLog.Calls.DATE + " DESC",
+            )?.use { c -> while (c.moveToNext() && out.size < max) out += Triple(c.getInt(0), c.getLong(1), c.getLong(2)) }
+        }
+        return out
+    }
+
     /** כל השיחות בין שני זמנים (בשביל חיפוש לפי תאריך: מכל ההיסטוריה, לא רק 80 האחרונות) */
     fun between(ctx: Context, from: Long, to: Long): List<PhoneEntry> =
         log(ctx, CallLog.Calls.DATE + " >= ? AND " + CallLog.Calls.DATE + " < ?", arrayOf(from.toString(), to.toString()), 1500)
@@ -611,7 +627,34 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                     recents.filter { it.number.isNotBlank() && it.name == it.number }.map { it.number }.distinctBy { CallerId.key(it) }
                 }
                 val hasTc = remember { CallerId.installed(ctx) }
+                // התקנה חדשה: אנדרואיד חוסם את היסטוריית השיחות עד שקיצורים היא אפליקציית הטלפון.
+                // אז בלי הכפתור הזה, באחרונות ובחיפוש מופיעים רק אנשי קשר
+                val noLog = remember(reload) {
+                    ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED
+                }
+                val logButton: @Composable () -> Unit = {
+                    if (noLog && (tab == 0 || tab == 3 || searching)) Text(
+                        "📞 להצגת היסטוריית השיחות: להפוך את קיצורים לאפליקציית הטלפון",
+                        color = Color(0xFF04261A),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(G)
+                            .clickable {
+                                val a = ctx as? android.app.Activity ?: return@clickable
+                                if (!Calls.isDefault(ctx)) Calls.requestDefault(a)
+                                else runCatching {
+                                    a.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + ctx.packageName)))
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
                 val idButton: @Composable () -> Unit = {
+                logButton()
                 if (!searching && tab == 0 && hasTc && unknownNums.isNotEmpty()) {
                     val busy = CallerId.batchText
                     Text(
@@ -881,7 +924,7 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         Text(e.name, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(e.number, color = Muted, fontSize = 12.sp, maxLines = 1)
+                        Text(e.number, color = Color(0xFFA9B2C0), fontSize = 14.sp, maxLines = 1)
                     }
                     Text(if (isOpen) "˄" else "˅", color = Muted, fontSize = 14.sp)
                 }
@@ -1229,7 +1272,9 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                         } else {
                             e.number
                         }
-                        Text(sub, color = Muted, fontSize = 12.sp, maxLines = 1)
+                        // המספר עצמו (איש קשר): גדול וברור יותר
+                        val isNum = !(showTime && e.date > 0)
+                        Text(sub, color = if (isNum) Color(0xFFA9B2C0) else Muted, fontSize = if (isNum) 14.sp else 12.sp, maxLines = 1)
                     }
                     Text(if (isOpen) "⌃" else "⌄", color = Muted, fontSize = 18.sp)
                 }
@@ -1250,6 +1295,50 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                 ) {
                     Column(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 12.dp)) {
                         ContactActions(e.number, onCall)
+                        // השיחות האחרונות איתו: כפתור שפותח רשימה קטנה בתוך החלון
+                        val hist = remember(e.number) { PhoneBook.withNumber(ctx, e.number) }
+                        var showHist by remember(e.number) { mutableStateOf(false) }
+                        if (hist.isNotEmpty()) {
+                            Text(
+                                "🕘 השיחות האחרונות איתו (${hist.size})" + if (showHist) "  ⌃" else "",
+                                color = G,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(G.copy(alpha = 0.14f))
+                                    .clickable { showHist = !showHist }
+                                    .padding(vertical = 9.dp),
+                            )
+                            androidx.compose.animation.AnimatedVisibility(showHist) {
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF10141D))
+                                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                                ) {
+                                    hist.forEach { (type, date, dur) ->
+                                        val (label, col) = when (type) {
+                                            CallLog.Calls.INCOMING_TYPE -> "↙ נכנסת" to G
+                                            CallLog.Calls.OUTGOING_TYPE -> "↗ יוצאת" to Color(0xFF4FB3FF)
+                                            CallLog.Calls.MISSED_TYPE -> "✕ לא נענתה" to Red
+                                            CallLog.Calls.REJECTED_TYPE -> "✕ נדחתה" to Red
+                                            else -> "📞 שיחה" to Muted
+                                        }
+                                        val len = if (dur <= 0) "" else if (dur < 60) " · $dur שנ׳" else " · ${dur / 60} דק׳"
+                                        Row(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                                            Text(label + len, color = col, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                            Text("${dayLabel(date)} ${timeFmt.format(Date(date))}", color = Muted, fontSize = 13.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         val digits = e.number.filter { it.isDigit() }.takeLast(9)
                         val week = if (digits.isEmpty()) 0 else recents.count {
                             it.date > weekAgo && it.number.filter { c -> c.isDigit() }.takeLast(9) == digits
