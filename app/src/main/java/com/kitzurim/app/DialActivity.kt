@@ -1252,29 +1252,39 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                         else Text(e.name.trim().take(1), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        HlName(
-                            e.name,
-                            hl,
-                            color = if (e.type == CallLog.Calls.MISSED_TYPE) Red else Color.White,
-                            fontSize = 15.5.sp,
-                        )
-                        // שיחה (יש לה זמן): סוג השיחה והזמן. איש קשר: המספר
-                        val sub = if (showTime && e.date > 0) {
+                        // שורה ראשונה: השם, ובשיחה גם סוג השיחה והשעה באותה שורה
+                        val callInfo = if (showTime && e.date > 0) {
                             val kind = when (e.type) {
                                 CallLog.Calls.INCOMING_TYPE -> "↙ נכנסת"
                                 CallLog.Calls.OUTGOING_TYPE -> "↗ יוצאת"
                                 CallLog.Calls.MISSED_TYPE -> "✕ לא נענתה"
+                                CallLog.Calls.REJECTED_TYPE -> "✕ נדחתה"
                                 else -> ""
                             }
-                            // תמיד גם המספר (חוץ ממספר בלי שם, שכבר כתוב למעלה)
-                            val idNum = if (e.number.isNotBlank() && e.name != e.number) " · ⁦${e.number}⁩" else ""
-                            "$kind · ${(if (days) timeFmt else fmt).format(Date(e.date))}$idNum"
-                        } else {
-                            e.number
+                            listOf(kind, (if (days) timeFmt else fmt).format(Date(e.date))).filter { it.isNotBlank() }.joinToString(" · ")
+                        } else null
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f, fill = false)) {
+                                HlName(
+                                    e.name,
+                                    hl,
+                                    color = if (e.type == CallLog.Calls.MISSED_TYPE) Red else Color.White,
+                                    fontSize = 15.5.sp,
+                                )
+                            }
+                            if (callInfo != null) Text(
+                                callInfo,
+                                color = if (e.type == CallLog.Calls.MISSED_TYPE) Red.copy(alpha = 0.8f) else Muted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
                         }
-                        // המספר עצמו (איש קשר): גדול וברור יותר
-                        val isNum = !(showTime && e.date > 0)
-                        Text(sub, color = if (isNum) Color(0xFFA9B2C0) else Muted, fontSize = if (isNum) 14.sp else 12.sp, maxLines = 1)
+                        // שורה שנייה: המספר, גדול וברור (מספר בלי שם כבר כתוב למעלה)
+                        if (e.number.isNotBlank() && e.name != e.number) CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(e.number, color = Color(0xFFA9B2C0), fontSize = 14.sp, maxLines = 1, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
+                        }
                     }
                     Text(if (isOpen) "⌃" else "⌄", color = Muted, fontSize = 18.sp)
                 }
@@ -1344,7 +1354,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                             it.date > weekAgo && it.number.filter { c -> c.isDigit() }.takeLast(9) == digits
                         }
                         Row(Modifier.fillMaxWidth().padding(top = 10.dp, start = 4.dp, end = 4.dp)) {
-                            Text(e.number, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Spacer(Modifier.weight(1f))
                             Text(if (week > 0) "$week שיחות השבוע" else "", color = Muted, fontSize = 12.sp)
                             // שם שזוהה ולא נכון: מוחקים אותו (ולא יחזור לאותו מספר)
                             if (e.number.isNotBlank() && CallerId.nameFor(ctx, e.number) == e.name) {
