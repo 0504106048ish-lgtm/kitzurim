@@ -789,7 +789,7 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                     val far = kotlin.math.hypot(kotlin.math.max(c.x, size.width - c.x), c.y)
                     val r = 33.dp.toPx() + (far - 33.dp.toPx()) * padP
                     val path = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, r)) }
-                    clipPath(path) { drawContent() }
+                    clipPath(path) { this@drawWithContent.drawContent() }
                 }
                 // זכוכית: שכבה חצי-שקופה מעל הרשימה המטושטשת
                 .background(DBg.copy(alpha = 0.72f))
