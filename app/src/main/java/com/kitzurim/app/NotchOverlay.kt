@@ -90,6 +90,7 @@ object NotchOverlay {
         val nowOff = NotchPrefs.isOffIn(s, pkg)
         if (nowOff) LivePill.hideUnlessCall()
         if (wasOff != nowOff) refresh()
+        FloatApp.refresh()
     }
 
     /** המסך נעול והמתג "להראות גם במסך הנעילה" כבוי */
@@ -205,12 +206,16 @@ object NotchOverlay {
         // צילום מסך: גלולה עם תמונה קטנה
         Screenshots.start(s)
 
+        // הבועה הצפה של האפליקציה שבחרת
+        FloatApp.refresh()
+
         build()
         main.post(ticker)
     }
 
     fun detach() {
         main.removeCallbacks(ticker)
+        FloatApp.remove()
         LivePill.hide()
         batteryReady = false
         removeViews()

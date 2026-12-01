@@ -1215,6 +1215,8 @@ object LivePill {
     fun showNav(key: String, pkg: String, title: String, text: String, arrow: android.graphics.drawable.Drawable?, open: PendingIntent?) {
         val s = NotchOverlay.service ?: return
         if (!demoMode && (!NotchPrefs.pill(s) || !NotchPrefs.pillNav(s))) return
+        // מחוברים לאנדרואיד אוטו: הניווט כבר על מסך הרכב (וויז דלוק שם כל הזמן), אז בלי הגלולה בטלפון
+        if (!demoMode && CarMirror.connected(s)) { navKey?.let { navEnded(it) }; return }
         if (inCallPill() || kind == "player" || kind == "msg") return
         val hasDist = title.any { it.isDigit() }
         val appName = runCatching {

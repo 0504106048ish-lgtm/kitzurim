@@ -2,6 +2,7 @@ package com.kitzurim.app
 
 import android.Manifest
 import android.content.Context
+import androidx.activity.enableEdgeToEdge
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
@@ -33,6 +34,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -58,6 +62,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -192,7 +198,12 @@ class DialActivity : ComponentActivity() {
             call(n)
             return
         }
-        neonBars()
+        // בהיר או כהה (לפי הטלפון או לפי המתג), וסמלי שורת המצב בהתאם
+        dialLight = DialTheme.light(this)
+        if (dialLight) enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+        ) else neonBars()
         askPermissions()
         start = intent?.data?.schemeSpecificPart ?: ""
         if (intent?.getBooleanExtra(EXTRA_KEYPAD, false) == true) padReq++
@@ -245,6 +256,8 @@ class DialActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // שינית בהגדרות בהיר / כהה: החייגן מתחלף
+        if (ui && DialTheme.light(this) != dialLight) { recreate(); return }
         reload++
         FavoritesWidget.refresh(this)
     }
@@ -305,6 +318,27 @@ class DialActivity : ComponentActivity() {
 }
 
 private val G = Color(0xFF2AD49A)
+
+// החייגן: כהה (כמו קיצורים) או בהיר (אפור-בהיר רך). לפי הטלפון, או מתג בהגדרות
+internal var dialLight = false
+private val DBg get() = if (dialLight) Color(0xFFF4F5F8) else Color(0xFF0B0D13)
+private val DFg get() = if (dialLight) Color(0xFF14171F) else Color.White
+private val DSurf get() = if (dialLight) Color.White else Color(0xFF1C212B)
+private val DChip get() = if (dialLight) Color.White else Color(0xFF1A1E27)
+private val DSub get() = if (dialLight) Color(0xFF4A5160) else Color(0xFFC3C8D2)
+private val DNum get() = if (dialLight) Color(0xFF5A6372) else Color(0xFFA9B2C0)
+
+/** מצב התצוגה של החייגן: "auto" (לפי הטלפון), "light", "dark" */
+object DialTheme {
+    private fun sp(c: Context) = c.getSharedPreferences("dial_theme", Context.MODE_PRIVATE)
+    fun mode(c: Context): String = sp(c).getString("mode", "auto") ?: "auto"
+    fun setMode(c: Context, m: String) = sp(c).edit().putString("mode", m).apply()
+    fun light(c: Context): Boolean = when (mode(c)) {
+        "light" -> true
+        "dark" -> false
+        else -> (c.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) != android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+}
 private val Muted = Color(0xFF8B95A7)
 private val Red = Color(0xFFFF4D5E)
 
@@ -342,6 +376,8 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
     val smallPx = 0f
     val rangePx = with(density) { (screenH * 0.27f).dp.toPx() } - smallPx
     var headPx by remember { androidx.compose.runtime.mutableFloatStateOf(rangePx) }
+    // בזמן הנגיעה הנוכחית הרשימה כבר זזה? (אז כשמגיעים לראש היא נעצרת, והכותרת נפתחת רק במשיכה נוספת)
+    val moved = remember { BooleanArray(1) }
     val shrink = remember(low, rangePx) {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
             private fun take(dy: Float): androidx.compose.ui.geometry.Offset {
@@ -357,7 +393,12 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                 consumed: androidx.compose.ui.geometry.Offset,
                 available: androidx.compose.ui.geometry.Offset,
                 source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
-            ) = if (!low || available.y <= 0) androidx.compose.ui.geometry.Offset.Zero else take(available.y)
+            ): androidx.compose.ui.geometry.Offset {
+                if (consumed.y != 0f) moved[0] = true
+                // רק משיכה חדשה של האצבע (לא המשך של גלילה או תנופה) פותחת את הכותרת
+                if (!low || available.y <= 0 || moved[0] || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return androidx.compose.ui.geometry.Offset.Zero
+                return take(available.y)
+            }
         }
     }
     // המקלדת של החיפוש יורדת כשגוללים את הרשימה, או כשנוגעים במסך מתחת לשורת החיפוש
@@ -375,7 +416,7 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0D13))
+            .background(DBg)
             .statusBarsPadding()
             .navigationBarsPadding()
             // איפה הרשימה מתחילה בחלון (כדי לדעת איפה נגמרת שורת החיפוש, שצפה מעל הרשימה)
@@ -385,6 +426,7 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                     while (true) {
                         val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                         val p = e.changes.firstOrNull() ?: continue
+                        if (p.pressed && !p.previousPressed) moved[0] = false
                         if (p.pressed && !p.previousPressed && p.position.y > searchBottom) focus.clearFocus()
                     }
                 }
@@ -392,17 +434,19 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
             .nestedScroll(hideKb)
             .then(if (low) Modifier.nestedScroll(shrink) else Modifier),
     ) {
-        if (keypad) {
-            Column(Modifier.fillMaxSize()) {
-                Text(
-                    "→ חזרה לרשימה",
-                    color = Muted,
-                    fontSize = 14.sp,
-                    modifier = Modifier.clickable { keypad = false }.padding(18.dp),
-                )
-                Box(Modifier.weight(1f)) { Keypad(start, contacts, recents, onCall) }
-            }
-        } else {
+        // המקלדת נפתחת מתוך הכפתור הירוק (עיגול שגדל ממנו) מעל הרשימה המטושטשת, ונסגרת בחזרה לתוכו. מהר
+        val padP by androidx.compose.animation.core.animateFloatAsState(
+            if (keypad) 1f else 0f,
+            androidx.compose.animation.core.tween(if (keypad) 230 else 190, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            label = "pad",
+        )
+        val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
+        if (padP < 0.999f) Box(
+            Modifier
+                .fillMaxSize()
+                // הרשימה מאחור מיטשטשת (זכוכית)
+                .then(if (padP > 0.01f) Modifier.blur((14 * padP).dp) else Modifier),
+        ) {
             Column(Modifier.fillMaxSize()) {
                 if (low) {
                     // 1 = פתוחה לגמרי, 0 = שורה קטנה
@@ -417,7 +461,7 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                         // מקופלת: "שיחות" קטן בשורה העליונה
                         Text(
                             "שיחות",
-                            color = Color.White.copy(alpha = (1f - f * 2f).coerceIn(0f, 1f)),
+                            color = DFg.copy(alpha = (1f - f * 2f).coerceIn(0f, 1f)),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.align(Alignment.CenterStart),
@@ -434,7 +478,7 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                                     scaleY = s
                                 },
                         ) {
-                            Text("שיחות", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("שיחות", color = DFg, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
                             Spacer(Modifier.height(8.dp))
                             // שיחות שלא נענו שעוד מחכות לך: מהיממה האחרונה, ורק אם עוד לא דיברתם אחר כך
                             // (התקשרת בחזרה או שהוא התקשר שוב וענית: נעלמת מכאן). אפשר גם להסתיר ב-✕
@@ -516,11 +560,11 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                         .shadow(10.dp, RoundedCornerShape(18.dp))
                         .clip(RoundedCornerShape(18.dp))
                         // זכוכית: כהה שקוף למחצה עם ברק עדין למעלה
-                        .background(Color(0xD91C212B))
-                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.02f))))
+                        .background(DSurf.copy(alpha = 0.92f))
+                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(DFg.copy(alpha = 0.10f), DFg.copy(alpha = 0.02f))))
                         .border(
                             if (active) 1.5.dp else 1.dp,
-                            if (active) G else Color.White.copy(alpha = 0.16f),
+                            if (active) G else DFg.copy(alpha = 0.16f),
                             RoundedCornerShape(18.dp),
                         )
                         .padding(start = 14.dp, end = 6.dp),
@@ -529,19 +573,19 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                     Text("🔍", fontSize = 16.sp)
                     Spacer(Modifier.width(10.dp))
                     Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
-                        if (q.isEmpty()) Text("חיפוש שם, מספר או תאריך…", color = Color.White.copy(alpha = 0.62f), fontSize = 16.sp)
+                        if (q.isEmpty()) Text("חיפוש שם, מספר או תאריך…", color = DFg.copy(alpha = 0.62f), fontSize = 16.sp)
                         BasicTextField(
                             value = q,
                             onValueChange = { q = it },
                             singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                            textStyle = TextStyle(color = DFg, fontSize = 16.sp),
                             cursorBrush = SolidColor(G),
                             modifier = Modifier.fillMaxWidth().onFocusChanged { searchFocused = it.isFocused },
                         )
                     }
                     if (q.isNotEmpty()) Text(
                         "✕",
-                        color = Color.White.copy(alpha = 0.8f),
+                        color = DFg.copy(alpha = 0.8f),
                         fontSize = 16.sp,
                         modifier = Modifier.clip(CircleShape).clickable { q = "" }.padding(10.dp),
                     )
@@ -558,12 +602,12 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                         Row(
                             Modifier
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (on) G else Color(0xFF1A1E27))
+                                .background(if (on) G else DChip)
                                 .clickable { tab = i }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(name, color = if (on) Color(0xFF04261A) else Color(0xFFC3C8D2), fontSize = 12.5.sp, fontWeight = if (on) FontWeight.Bold else null)
+                            Text(name, color = if (on) Color(0xFF04261A) else DSub, fontSize = 12.5.sp, fontWeight = if (on) FontWeight.Bold else null)
                             if (i == 3 && missed.isNotEmpty()) {
                                 Text(" ${missed.size}", color = if (on) Color(0xFF04261A) else Red, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                             }
@@ -693,13 +737,13 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                             Modifier
                                 .fillMaxWidth()
                                 .onGloballyPositioned { searchH = it.size.height }
-                                .background(Color(0xE60B0D13)),
+                                .background(DBg.copy(alpha = 0.9f)),
                         ) { searchBar() }
                         Box(
                             Modifier
                                 .fillMaxWidth()
                                 .height(18.dp)
-                                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xE60B0D13), Color.Transparent))),
+                                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(DBg.copy(alpha = 0.9f), Color.Transparent))),
                         )
                     }
                 }
@@ -710,6 +754,12 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                     .align(Alignment.BottomStart)
                     .padding(18.dp)
                     .size(66.dp)
+                    .graphicsLayer {
+                        // נבלע בתוך המקלדת שיוצאת ממנו
+                        alpha = 1f - padP
+                        scaleX = 1f - 0.3f * padP
+                        scaleY = 1f - 0.3f * padP
+                    }
                     .clip(RoundedCornerShape(22.dp))
                     .background(G)
                     .clickable { keypad = true },
@@ -725,6 +775,34 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                         }
                     }
                 }
+            }
+        }
+        if (padP > 0.001f) Box(
+            Modifier
+                .fillMaxSize()
+                // עיגול שגדל ממרכז הכפתור הירוק עד שהוא ממלא את המסך
+                .drawWithContent {
+                    val c = androidx.compose.ui.geometry.Offset(
+                        if (rtl) size.width - 51.dp.toPx() else 51.dp.toPx(),
+                        size.height - 51.dp.toPx(),
+                    )
+                    val far = kotlin.math.hypot(kotlin.math.max(c.x, size.width - c.x), c.y)
+                    val r = 33.dp.toPx() + (far - 33.dp.toPx()) * padP
+                    val path = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, r)) }
+                    clipPath(path) { drawContent() }
+                }
+                // זכוכית: שכבה חצי-שקופה מעל הרשימה המטושטשת
+                .background(DBg.copy(alpha = 0.72f))
+                .graphicsLayer { alpha = (padP * 1.6f).coerceAtMost(1f) },
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Text(
+                    "→ חזרה לרשימה",
+                    color = Muted,
+                    fontSize = 14.sp,
+                    modifier = Modifier.clickable { keypad = false }.padding(18.dp),
+                )
+                Box(Modifier.weight(1f)) { Keypad(start, contacts, recents, onCall) }
             }
         }
     }
@@ -898,7 +976,7 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = if (isOpen) 0.08f else 0.05f))
+                        .background(DFg.copy(alpha = if (isOpen) 0.08f else 0.05f))
                         .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 420f)),
                 ) {
                 Row(
@@ -923,8 +1001,8 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                         Text(e.name.trim().take(1), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                        Text(e.name, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(e.number, color = Color(0xFFA9B2C0), fontSize = 14.sp, maxLines = 1)
+                        Text(e.name, color = DFg, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(e.number, color = DNum, fontSize = 14.sp, maxLines = 1)
                     }
                     Text(if (isOpen) "˄" else "˅", color = Muted, fontSize = 14.sp)
                 }
@@ -961,7 +1039,7 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
             // המספר נכתב משמאל לימין, אז הפס תמיד מימין לספרה האחרונה
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (number.isNotEmpty()) Text(number, color = Color.White, fontSize = numSize, maxLines = 1)
+                    if (number.isNotEmpty()) Text(number, color = DFg, fontSize = numSize, maxLines = 1)
                     Box(
                         Modifier.padding(start = 2.dp).width(2.5.dp).height(if (number.length > 12) 32.dp else 40.dp)
                             .graphicsLayer { alpha = blink.value }
@@ -1017,7 +1095,7 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                                         Modifier
                                             .size(70.dp)
                                             .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.07f))
+                                            .background(DFg.copy(alpha = 0.07f))
                                             // הקשה: הספרה. לחיצה ארוכה על 0: "+" (מספר מחו"ל)
                                             .combinedClickable(
                                                 onClick = { number += ch; buzz() },
@@ -1026,7 +1104,7 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text(ch.toString(), color = Color.White, fontSize = 28.sp, lineHeight = 30.sp)
+                                            Text(ch.toString(), color = DFg, fontSize = 28.sp, lineHeight = 30.sp)
                                             // האותיות של המקש, כמו בטלפון רגיל (בשביל החיפוש החכם)
                                             val letters = KeyLetters[ch]
                                             if (letters != null) Text(letters, color = Muted, fontSize = 9.5.sp, lineHeight = 11.sp)
@@ -1095,6 +1173,10 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     // רק שורה אחת פתוחה בכל פעם
     var open by remember { mutableStateOf<String?>(null) }
+    // מעבר משורה פתוחה לשורה אחרת: הישנה נסגרת מיד והרשימה מפצה, כך שהשורה שלחצת נשארת במקום (בלי קפיצות)
+    var instantClose by remember { mutableStateOf<String?>(null) }
+    val panelH = remember { HashMap<String, Int>() }
+    val listScope = androidx.compose.runtime.rememberCoroutineScope()
     val weekAgo = remember { System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000 }
     // בחירה של כמה שיחות למחיקה: לחיצה ארוכה על שיחה מתחילה, ואז הקשה מסמנת עוד
     var selected by remember { mutableStateOf(setOf<String>()) }
@@ -1112,11 +1194,11 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 6.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF1A1E27))
+                .background(DChip)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("${selected.size} נבחרו", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("${selected.size} נבחרו", color = DFg, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             val all = selected.size == deletable.size
             Text(
                 if (all) "בטל הכול" else "בחר הכול",
@@ -1183,7 +1265,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(title, color = G, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Box(Modifier.padding(start = 10.dp).weight(1f).height(1.dp).background(Color.White.copy(alpha = 0.14f)))
+                    Box(Modifier.padding(start = 10.dp).weight(1f).height(1.dp).background(DFg.copy(alpha = 0.14f)))
                 }
             }
             // יום חדש ברשימה: תגית קטנה באמצע (היום / אתמול / יום שלישי / 9 בנובמבר)
@@ -1191,22 +1273,33 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                 Box(Modifier.fillMaxWidth().padding(top = if (idx == 0) 2.dp else 10.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
                     Text(
                         dayLabel(e.date),
-                        color = Color(0xFFCFD5DE),
+                        color = DSub,
                         fontSize = 11.5.sp,
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(20.dp))
+                            .background(DFg.copy(alpha = 0.08f))
+                            .border(1.dp, DFg.copy(alpha = 0.10f), RoundedCornerShape(20.dp))
                             .padding(horizontal = 12.dp, vertical = 4.dp),
                     )
                 }
+            }
+            // קו ירוק עדין בין שורה לשורה, שנעלם בקצוות (לא אחרי כותרת או תגית של יום)
+            val newDay = days && e.date > 0 && (idx == 0 || !sameDay(list[idx - 1].date, e.date))
+            if (idx > 0 && sections[idx] == null && !newDay) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 36.dp)
+                        .height(1.dp)
+                        .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, G.copy(alpha = 0.45f), Color.Transparent))),
+                )
             }
             Column(
                 Modifier
                     .fillMaxWidth()
                     .padding(vertical = 2.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(if (isOpen) Color.White.copy(alpha = 0.06f) else Color.Transparent),
+                    .background(if (isOpen) DFg.copy(alpha = 0.06f) else Color.Transparent),
             ) {
                 // הקשה לא מחייגת: פותחת מתחת חלון קטן עם פעולות
                 Row(
@@ -1218,7 +1311,26 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                                 if (selecting) {
                                     if (canSel) selected = if (isSel) selected - selKey(e) else selected + selKey(e)
                                 } else {
-                                    open = if (isOpen) null else key
+                                    val old = open
+                                    if (isOpen) { instantClose = null; open = null }
+                                    else {
+                                        val oldIdx = old?.substringBefore("|")?.toIntOrNull()
+                                        val h = old?.let { panelH[it] } ?: 0
+                                        // החלון הישן מעל השורה הזאת ונראה במסך: סוגרים אותו מיד ומזיזים את הרשימה באותו גובה
+                                        if (old != null && oldIdx != null && oldIdx < idx && oldIdx + 1 >= listState.firstVisibleItemIndex && h > 0) {
+                                            instantClose = old
+                                            open = key
+                                            listScope.launch { listState.scrollBy(-h.toFloat()) }
+                                        } else { instantClose = old; open = key }
+                                        // החלון החדש נחתך בתחתית המסך: גלילה רכה עד שהוא כולו נראה
+                                        listScope.launch {
+                                            kotlinx.coroutines.delay(320)
+                                            val info = listState.layoutInfo
+                                            val vi = info.visibleItemsInfo.firstOrNull { v -> v.index == idx + 1 } ?: return@launch
+                                            val over = vi.offset + vi.size - info.viewportEndOffset
+                                            if (over > 0) listState.animateScrollBy(over.toFloat() + 24f)
+                                        }
+                                    }
                                 }
                             },
                             onLongClick = if (canSel) ({
@@ -1235,7 +1347,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                             Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
-                                .background(if (isSel) G else Color.White.copy(alpha = 0.08f))
+                                .background(if (isSel) G else DFg.copy(alpha = 0.08f))
                                 .border(1.5.dp, if (isSel) G else Muted, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) { if (isSel) Text("✓", color = Color(0xFF04261A), fontSize = 20.sp, fontWeight = FontWeight.Bold) }
@@ -1268,7 +1380,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                                 HlName(
                                     e.name,
                                     hl,
-                                    color = if (e.type == CallLog.Calls.MISSED_TYPE) Red else Color.White,
+                                    color = if (e.type == CallLog.Calls.MISSED_TYPE) Red else DFg,
                                     fontSize = 15.5.sp,
                                 )
                             }
@@ -1283,7 +1395,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                         }
                         // שורה שנייה: המספר, גדול וברור (מספר בלי שם כבר כתוב למעלה)
                         if (e.number.isNotBlank() && e.name != e.number) CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Text(e.number, color = Color(0xFFA9B2C0), fontSize = 14.sp, maxLines = 1, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
+                            Text(e.number, color = DNum, fontSize = 14.sp, maxLines = 1, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
                         }
                     }
                     Text(if (isOpen) "⌃" else "⌄", color = Muted, fontSize = 18.sp)
@@ -1300,10 +1412,11 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                             initialScale = 0.94f,
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f),
                         ),
-                    exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(200), shrinkTowards = Alignment.Top) +
+                    exit = if (instantClose == key) androidx.compose.animation.ExitTransition.None
+                    else androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(200), shrinkTowards = Alignment.Top) +
                         androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)),
                 ) {
-                    Column(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 12.dp)) {
+                    Column(Modifier.onSizeChanged { panelH[key] = it.height }.padding(start = 10.dp, end = 10.dp, bottom = 12.dp)) {
                         ContactActions(e.number, onCall)
                         // השיחות האחרונות איתו: כפתור שפותח רשימה קטנה בתוך החלון
                         val hist = remember(e.number) { PhoneBook.withNumber(ctx, e.number) }
@@ -1329,7 +1442,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                                         .fillMaxWidth()
                                         .padding(top = 8.dp)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF10141D))
+                                        .background(DChip)
                                         .padding(horizontal = 12.dp, vertical = 4.dp),
                                 ) {
                                     hist.forEach { (type, date, dur) ->
@@ -1405,13 +1518,13 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
             Box(Modifier.fillMaxWidth().padding(top = topPad + 4.dp), contentAlignment = Alignment.Center) {
                 Text(
                     dayLabel(e.date),
-                    color = Color(0xFFCFD5DE),
+                    color = DSub,
                     fontSize = 11.5.sp,
                     modifier = Modifier
                         .shadow(6.dp, RoundedCornerShape(20.dp))
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF1C212B))
-                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(20.dp))
+                        .background(DSurf)
+                        .border(1.dp, DFg.copy(alpha = 0.10f), RoundedCornerShape(20.dp))
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                 )
             }
@@ -1446,10 +1559,10 @@ private fun DotShell(label: String, bg: Color, onClick: () -> Unit, content: @Co
                 .size(46.dp)
                 .clip(CircleShape)
                 .background(bg)
-                .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape),
+                .border(1.dp, DFg.copy(alpha = 0.08f), CircleShape),
             contentAlignment = Alignment.Center,
         ) { content() }
-        Text(label, color = Color(0xFFC3C8D2), fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+        Text(label, color = DSub, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
     }
 }
 
@@ -1523,7 +1636,7 @@ private fun HlName(name: String, hl: String, color: Color, fontSize: androidx.co
             append(name)
             if (range != null) addStyle(
                 androidx.compose.ui.text.SpanStyle(
-                    color = Color.White,
+                    color = DFg,
                     fontWeight = FontWeight.ExtraBold,
                     background = G.copy(alpha = 0.25f),
                 ),

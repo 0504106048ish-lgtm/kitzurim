@@ -108,6 +108,8 @@ fun HomeScreen(resumes: Int) {
     var pickingUrl by remember { mutableStateOf<Target?>(null) }
     var addingApp by remember { mutableStateOf(false) }
     var pickingPopupApp by remember { mutableStateOf(false) }
+    var pickingFloat by remember { mutableStateOf(false) }
+    var floatPkg by remember { mutableStateOf(FloatApp.pkg(ctx)) }
     var addingOffApp by remember { mutableStateOf(false) }
     var editingApp by remember { mutableStateOf<Pair<String, String>?>(null) }
     // התפריט: null = מסך הבית עם האריחים; אחרת הדף של נושא אחד
@@ -710,6 +712,24 @@ fun HomeScreen(resumes: Int) {
                                 if (on) DialerHome.install(ctx.applicationContext) else DialerHome.remove(ctx.applicationContext)
                                 refresh++
                             }
+                            // החייגן: בהיר או כהה (קיצורים עצמה נשארת שחורה)
+                            var dialMode by remember { mutableStateOf(DialTheme.mode(ctx)) }
+                            Text("🎨 צבע החייגן", modifier = Modifier.padding(top = 6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("auto" to "לפי הטלפון", "light" to "בהיר", "dark" to "כהה").forEach { (m, label) ->
+                                    val on = dialMode == m
+                                    Text(
+                                        label,
+                                        color = if (on) Color(0xFF04261A) else scheme.onSurface,
+                                        fontWeight = if (on) FontWeight.Bold else null,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(if (on) Color(0xFF2AD49A) else scheme.surfaceVariant)
+                                            .clickable { DialTheme.setMode(ctx, m); dialMode = m }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
                             // סידור הכפתורים במסך השיחה: כל אחד לפי מה שנוח לו
                             Text(
                                 "✏️ סידור הכפתורים במסך השיחה (רמקול, השתקה, מקלדת…)",
@@ -897,6 +917,23 @@ fun HomeScreen(resumes: Int) {
                     TextButton(onClick = { addingApp = true }) { Text("+ הוספת אפליקציה") }
                 }
 
+                // ---------- בועה צפה של אפליקציה (בדף "עוד") ----------
+                if (page == "more") Card {
+                    Text("🫧 אפליקציה צפה", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "בועה קטנה של אפליקציה אחת, תמיד מעל הכול. הקשה פותחת אותה מיד. גוררים אותה לאן שרוצים, וגרירה אל ה-✕ למטה מסתירה אותה.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    val fp = floatPkg
+                    val fName = remember(fp) { fp?.let { runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(it, 0)).toString() }.getOrNull() } }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (fName != null) "עכשיו: $fName" else "כבוי", Modifier.weight(1f))
+                        TextButton(onClick = { pickingFloat = true }) { Text(if (fp == null) "לבחור אפליקציה" else "להחליף") }
+                        if (fp != null) TextButton(onClick = { FloatApp.setPkg(ctx, null); floatPkg = null }) { Text("לכבות") }
+                    }
+                }
+
                 // ---------- אנדרואיד אוטו (בדף "עוד") ----------
                 if (page == "more") Card {
                     Text("🚗 אנדרואיד אוטו", style = MaterialTheme.typography.titleMedium)
@@ -1017,6 +1054,14 @@ fun HomeScreen(resumes: Int) {
             NotchPrefs.addOffApp(ctx, pkg, name)
             NotchOverlay.refresh()
             refresh++
+        }
+    }
+    if (pickingFloat) {
+        AppPicker(onDismiss = { pickingFloat = false }) { _, pkg ->
+            pickingFloat = false
+            FloatApp.setPkg(ctx, pkg)
+            floatPkg = pkg
+            if (NotchOverlay.service == null) Actions.toast(ctx, "צריך להדליק את קיצורים בנגישות כדי שהבועה תופיע")
         }
     }
     // לכבות חלון קופץ של אפליקציה אחרת: פותחים את הגדרות ההתראות שלה
