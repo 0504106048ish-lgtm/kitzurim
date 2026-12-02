@@ -2413,7 +2413,9 @@ object LivePill {
         // (נמתחת מגלולה קיימת: בלי לצאת מהחור)
         // הנגן נפתח מהר יותר משאר הגלולות
         val fast = newKind == "player"
-        val emergeMs = if (from == null && !instant && !quiet) (if (fast) 90L else 150L) else 0L
+        // הנגן: "קפיץ". נפתח בבת אחת מהחור בגודל המלא, עם קפיצה גמישה (במקום להימתח לרוחב ואז למטה)
+        val spring = fast && !instant && !quiet
+        val emergeMs = if (!spring && from == null && !instant && !quiet) (if (fast) 90L else 150L) else 0L
         val startW = from?.first ?: collapsedW
         val startH = from?.second ?: h
         if (from != null) b.translationY = (h - startH) / 2f
@@ -2450,8 +2452,20 @@ object LivePill {
                 start()
             }
         }
+        if (spring) {
+            // בגודל המלא מיד, מוקטן לנקודה על החור, וגדל עם קפיצה גמישה ומורגשת
+            val slp = b.layoutParams
+            slp.width = targetW; slp.height = targetH; b.layoutParams = slp
+            b.translationY = 0f
+            b.pivotX = targetW / 2f
+            b.pivotY = h / 2f
+            b.alpha = 1f
+            b.scaleX = 0.12f; b.scaleY = 0.12f
+            b.animate().scaleX(1f).scaleY(1f).setDuration(420)
+                .setInterpolator(OvershootInterpolator(2.2f)).start()
+        }
         // מתיחה אלסטית: קודם לצדדים, ואם צריך גם למטה, ועוצרת עם קפיצה קטנה ועדינה
-        ValueAnimator.ofFloat(0f, 1f).apply {
+        if (!spring) ValueAnimator.ofFloat(0f, 1f).apply {
             startDelay = dropMs
             duration = if (instant) 0L else if (fast) 360L else if (expanded) 520L else 420L
             interpolator = OvershootInterpolator(0.9f)
@@ -2477,7 +2491,7 @@ object LivePill {
         left.animate().alpha(1f).setStartDelay(textDelay * dl + dropMs).setDuration(180 * dl).start()
         right.animate().alpha(1f).setStartDelay(textDelay * dl + dropMs).setDuration(180 * dl).start()
         body?.animate()?.alpha(1f)?.setStartDelay(340)?.setDuration(180)?.start()
-        extra?.animate()?.alpha(1f)?.setStartDelay(if (fast) 180L else 360L)?.setDuration(160)?.start()
+        extra?.animate()?.alpha(1f)?.setStartDelay(if (fast) 200L else 360L)?.setDuration(160)?.start()
         this.extra = extra
         if (quiet) {
             // מסך נעול: מציגים מיד, בלי לחכות לאנימציה
@@ -2515,8 +2529,28 @@ object LivePill {
         main.removeCallbacks(autoClose)
         val p = pill ?: return removeNow()
         val b = bg ?: return removeNow()
+        val wasPlayer = kind == "player"
         kind = null
         p.animate().alpha(0f).setDuration(120).start()
+        if (wasPlayer) {
+            // הנגן ("קפיץ"): נמעך לרגע, ואז מתכווץ לנקודה על החור ונבלע בו
+            outline?.animate()?.alpha(0f)?.setDuration(80)?.start()
+            outline = null
+            extra?.animate()?.alpha(0f)?.setDuration(80)?.start()
+            main.removeCallbacks(playerTick)
+            b.animate().cancel()
+            b.pivotX = b.width / 2f
+            b.pivotY = (p.height.takeIf { it > 0 } ?: b.height) / 2f
+            b.animate().scaleX(1.04f).scaleY(0.94f).setDuration(110)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .withEndAction {
+                    if (pill !== p) return@withEndAction
+                    b.animate().scaleX(0.1f).scaleY(0.1f).alpha(0f).setDuration(230)
+                        .setInterpolator(AccelerateInterpolator(1.6f)).start()
+                }.start()
+            main.postDelayed({ if (pill === p) removeNow() }, 380)
+            return
+        }
         outline?.animate()?.alpha(0f)?.setDuration(100)?.start()
         outline = null
         body?.animate()?.alpha(0f)?.setDuration(100)?.start()
