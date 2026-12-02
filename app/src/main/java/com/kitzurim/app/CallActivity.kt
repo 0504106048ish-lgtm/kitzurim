@@ -892,9 +892,9 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                             Spacer(Modifier.height(14.dp))
                             Box(
                                 Modifier
-                                    .size(width = 128.dp, height = 50.dp)
-                                    .shadow(14.dp, RoundedCornerShape(25.dp), ambientColor = Red, spotColor = Red)
-                                    .clip(RoundedCornerShape(25.dp))
+                                    .size(width = 140.dp, height = 54.dp)
+                                    .shadow(14.dp, RoundedCornerShape(27.dp), ambientColor = Red, spotColor = Red)
+                                    .clip(RoundedCornerShape(27.dp))
                                     .background(Red)
                                     .semantics { contentDescription = "ניתוק" }
                                     .clickable { act.hangup() },
@@ -1097,9 +1097,12 @@ private fun Keypad(saved: String, onKey: (Char) -> Unit) {
     var typed by remember { mutableStateOf(saved) }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(typed.takeLast(16), color = Color.White, fontSize = 24.sp, maxLines = 1, modifier = Modifier.height(34.dp))
+            Text(typed.takeLast(16), color = Color.White, fontSize = 26.sp, letterSpacing = 2.sp, maxLines = 1, modifier = Modifier.height(38.dp))
+            Spacer(Modifier.height(6.dp))
+            // אותיות מתחת לספרות, כמו במקלדת טלפון רגילה
+            val letters = mapOf('2' to "ABC", '3' to "DEF", '4' to "GHI", '5' to "JKL", '6' to "MNO", '7' to "PQRS", '8' to "TUV", '9' to "WXYZ", '0' to "+")
             listOf("123", "456", "789", "*0#").forEachIndexed { r, row ->
-                Row(Modifier.padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                     row.forEachIndexed { c, ch ->
                         // המקשים מופיעים אחד אחרי השני, מלמטה למעלה (קרוב לאצבע קודם)
                         val show = remember { Animatable(0f) }
@@ -1109,7 +1112,7 @@ private fun Keypad(saved: String, onKey: (Char) -> Unit) {
                         }
                         Box(
                             Modifier
-                                .size(62.dp)
+                                .size(72.dp)
                                 .scale(0.6f + 0.4f * show.value)
                                 .alpha(show.value.coerceIn(0f, 1f))
                                 .clip(CircleShape)
@@ -1122,7 +1125,18 @@ private fun Keypad(saved: String, onKey: (Char) -> Unit) {
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(ch.toString(), color = Color.White, fontSize = 26.sp)
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(ch.toString(), color = Color.White, fontSize = 28.sp, lineHeight = 30.sp)
+                                // גם בלי אותיות שומרים את הגובה, כדי שכל הספרות יהיו באותו קו
+                                Text(
+                                    letters[ch] ?: "",
+                                    color = Color.White.copy(alpha = 0.55f),
+                                    fontSize = 10.sp,
+                                    lineHeight = 11.sp,
+                                    letterSpacing = 1.sp,
+                                    modifier = Modifier.height(12.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -1206,14 +1220,14 @@ private fun CapBtn(
     )
     Box(
         Modifier
-            .size(width = 50.dp, height = 44.dp)
+            .size(width = 58.dp, height = 50.dp)
             .alpha(if (enabled) 1f else 0.35f)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(25.dp))
             .background(bg)
             .semantics { contentDescription = label }
             .clickable(enabled = enabled) { onClick() },
         contentAlignment = Alignment.Center,
-    ) { CallIcon(icon, if (on) Color(0xFF15171C) else Color.White, 22.dp) }
+    ) { CallIcon(icon, if (on) Color(0xFF15171C) else Color.White, 25.dp) }
 }
 
 @Composable
