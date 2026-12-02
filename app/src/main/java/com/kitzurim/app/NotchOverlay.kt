@@ -467,6 +467,10 @@ object NotchOverlay {
     }
 
     /** הנגן שמנגן עכשיו (צריך גישה להתראות) */
+    /** הקשה על העיגול כששיר מתנגן פותחת (או סוגרת) את הנגן מיד, בלי לחכות להקשה שנייה */
+    private fun musicFastTap(s: Context): Boolean =
+        NotchPrefs.musicTap(s) && !LivePill.inCallPill() && (LivePill.isPlayerOpen() || playingController(s) != null)
+
     internal fun playingController(s: Context): MediaController? = try {
         val msm = s.getSystemService(MediaSessionManager::class.java)
         msm?.getActiveSessions(ComponentName(s, ReplyListener::class.java))
@@ -805,7 +809,15 @@ object NotchOverlay {
         var downY = 0f
         var handled = false
         var taps = 0
+        // הנגן כבר נפתח בהקשה הראשונה (שיר מתנגן): כשהזמן להקשה נוספת עובר, אין מה להפעיל שוב
+        var openedEarly = false
         val resolveTaps = Runnable {
+            if (openedEarly && taps <= 1) {
+                openedEarly = false
+                taps = 0
+                return@Runnable
+            }
+            openedEarly = false
             val g = when (taps) {
                 1 -> Gesture.TAP
                 2 -> Gesture.DOUBLE
@@ -872,6 +884,18 @@ object NotchOverlay {
                         taps++
                         val wantDouble = action(Gesture.DOUBLE).type != ActionType.NONE
                         val wantTriple = action(Gesture.TRIPLE).type != ActionType.NONE
+                        // שיר מתנגן: הנגן נפתח כבר בהקשה הראשונה, בלי לחכות לבדוק אם תבוא הקשה שנייה.
+                        // אם בכל זאת באה הקשה שנייה, הנגן נסגר והפעולה של הקשה כפולה רצה כרגיל
+                        if (taps == 1 && musicFastTap(s)) {
+                            fire(Gesture.TAP)
+                            openedEarly = true
+                            if (wantDouble || wantTriple) main.postDelayed(resolveTaps, tapWindow) else taps = 0
+                            return@setOnTouchListener true
+                        }
+                        if (taps == 2 && openedEarly) {
+                            openedEarly = false
+                            if (LivePill.isPlayerOpen()) LivePill.hide()
+                        }
                         when {
                             // אין פעולה להקשות נוספות: לא מחכים
                             taps == 1 && !wantDouble && !wantTriple -> { taps = 0; fire(Gesture.TAP) }

@@ -785,10 +785,10 @@ object LivePill {
         val ownAt = ownCall?.let { Calls.answeredAt[it] }
         val at = ownAt ?: answeredAt.takeIf { it > 0 }
         // בתפריט יש מקום: השם המלא (בגלולה הקטנה נשאר רק השם הפרטי).
-        // בלי רוחב קבוע: אם באמת אין מקום, הגלולה מגלגלת את השם (fit) במקום לחתוך אותו
+        // בלי רוחב קבוע. שם ארוך: הכתב קטן קצת, ואם עדיין לא נכנס "…" בסוף. שום דבר לא זז (fit מכבד את התג STATIC)
         val fullName = ownCall?.let { c -> runCatching { Calls.name(s, c) }.getOrNull() }?.trim()?.takeIf { it.isNotBlank() }
         val shown = fullName ?: callName ?: "שיחה"
-        val name = label(s, shown, 12.5f, Color.WHITE, bold = true)
+        val name = label(s, shown, 12.5f, Color.WHITE, bold = true).apply { tag = STATIC }
         val time = label(s, if (at != null) clock(System.currentTimeMillis() - at) else "מחייג…", 12f, green).apply {
             textDirection = View.TEXT_DIRECTION_LTR
             fontFeatureSettings = "tnum"
@@ -952,6 +952,9 @@ object LivePill {
     private var lastArtTitle = ""
     private const val PLAYER_MS = 7000L
 
+    /** תג לטקסט שלא זז אף פעם (מתקצר עם "…" במקום לגלול) */
+    private const val STATIC = "static"
+
     private class PlayerViews(
         val title: TextView,
         val artist: TextView,
@@ -1108,6 +1111,8 @@ object LivePill {
 
         pv = PlayerViews(title, artist, cover, seek, pos, dur, play)
         updatePlayer()
+        // גלולה של מוזיקה כבר פתוחה: הנגן נמתח ישר ממנה (לא נסגרת ונפתחת מחדש מהחור)
+        if (kind != null) growNext = true
         // הקשה על השורה של המצלמה סוגרת את הנגן
         show("player", 320, purple, PLAYER_MS, onTap = {}, extra = box) { ctx, _, right ->
             right.addView(label(ctx, "♪", 14f, purple, bold = true))
@@ -1336,7 +1341,8 @@ object LivePill {
         if (kind != null) return
         val purple = NotchPrefs.tint(NotchOverlay.service, "music", Color.rgb(179, 136, 255))
         show("musicLive", 120, purple, null, onTap = {
-            NotchOverlay.playingController(s)?.let { c -> main.postDelayed({ showPlayer(c) }, 280) }
+            // מיד, בלי לחכות שהגלולה הקטנה תיסגר: הנגן נמתח ישר ממנה
+            NotchOverlay.playingController(s)?.let { c -> showPlayer(c) }
             Unit
         }) { ctx, left, right ->
             left.addView(eqBars(ctx, purple))
@@ -1879,7 +1885,7 @@ object LivePill {
         // שיר חדש: שורה אחת בגובה החור, כמו הודעה (לא שורה שיורדת מתחת לשורת המצב).
         // השם זז פעם אחת עד הסוף; אחרי שהיא נסגרת הגלולה הקטנה של המוזיקה חוזרת לבד
         show("music", 240, purple, 3000, onTap = {
-            ctl?.let { c -> main.postDelayed({ showPlayer(c) }, 280) }
+            ctl?.let { c -> showPlayer(c) }
             Unit
         }, long = line) { ctx, _, right ->
             right.addView(artView(ctx, art, purple, title).also { songImg = it })
@@ -1926,7 +1932,7 @@ object LivePill {
         val back = SongBack(cxIn, sW, sH, sTop, fromLive, art)
         val openPlayer = View.OnClickListener {
             hideSong(wm, root, box, content, back.copy(toLive = false))
-            ctl?.let { cc -> main.postDelayed({ showPlayer(cc) }, 300) }
+            ctl?.let { cc -> main.postDelayed({ showPlayer(cc) }, 120) }
         }
         box.setOnClickListener(openPlayer)
         onSwipe = { hideSong(wm, root, box, content, back) }
@@ -2405,7 +2411,9 @@ object LivePill {
         val drop = from == null && !instant && extra == null && NotchOverlay.service?.let { NotchPrefs.pillDrip(it) } != false
         // יוצאת מהחור: מתחילה כעיגול שחור בגודל החור, בדיוק עליו, וגדלה ממנו (לא מופיעה פתאום כעיגול נפרד)
         // (נמתחת מגלולה קיימת: בלי לצאת מהחור)
-        val emergeMs = if (from == null && !instant && !quiet) 150L else 0L
+        // הנגן נפתח מהר יותר משאר הגלולות
+        val fast = newKind == "player"
+        val emergeMs = if (from == null && !instant && !quiet) (if (fast) 90L else 150L) else 0L
         val startW = from?.first ?: collapsedW
         val startH = from?.second ?: h
         if (from != null) b.translationY = (h - startH) / 2f
@@ -2445,7 +2453,7 @@ object LivePill {
         // מתיחה אלסטית: קודם לצדדים, ואם צריך גם למטה, ועוצרת עם קפיצה קטנה ועדינה
         ValueAnimator.ofFloat(0f, 1f).apply {
             startDelay = dropMs
-            duration = if (instant) 0L else if (expanded) 520L else 420L
+            duration = if (instant) 0L else if (fast) 360L else if (expanded) 520L else 420L
             interpolator = OvershootInterpolator(0.9f)
             addUpdateListener {
                 val f = it.animatedValue as Float
@@ -2469,7 +2477,7 @@ object LivePill {
         left.animate().alpha(1f).setStartDelay(textDelay * dl + dropMs).setDuration(180 * dl).start()
         right.animate().alpha(1f).setStartDelay(textDelay * dl + dropMs).setDuration(180 * dl).start()
         body?.animate()?.alpha(1f)?.setStartDelay(340)?.setDuration(180)?.start()
-        extra?.animate()?.alpha(1f)?.setStartDelay(360)?.setDuration(180)?.start()
+        extra?.animate()?.alpha(1f)?.setStartDelay(if (fast) 180L else 360L)?.setDuration(160)?.start()
         this.extra = extra
         if (quiet) {
             // מסך נעול: מציגים מיד, בלי לחכות לאנימציה
@@ -2604,6 +2612,24 @@ object LivePill {
             }
         }
         collect(side)
+        // טקסט שמסומן STATIC (השם בתפריט השיחה): רק הוא מתקצר, לא זז, ונחתך ב-"…" בסוף.
+        // הזמן והכפתורים לידו נשארים בדיוק כמו שהם
+        val fixed = texts.filter { it.tag == STATIC }
+        if (fixed.isNotEmpty()) {
+            fixed.forEach { it.setTextSize(TypedValue.COMPLEX_UNIT_PX, it.textSize * 0.9f) }
+            side.measure(free, free)
+            val over = side.measuredWidth - maxSide
+            if (over > 0) {
+                val minW = (40 * side.resources.displayMetrics.density).toInt()
+                fixed.forEach { t ->
+                    t.measure(free, free)
+                    t.maxWidth = (t.measuredWidth - over).coerceAtLeast(minW)
+                    t.isSingleLine = true
+                    t.ellipsize = TextUtils.TruncateAt.END
+                }
+            }
+            return
+        }
         if (texts.isNotEmpty()) {
             // קודם מקטינים קצת את הכתב
             val scale = max(0.85f, maxSide.toFloat() / need)
