@@ -1,6 +1,8 @@
 package com.kitzurim.app
 
+import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -13,6 +15,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
@@ -30,6 +33,9 @@ object FloatApp {
     fun pkg(c: Context): String? = sp(c).getString("pkg", null)
     fun setPkg(c: Context, p: String?) {
         sp(c).edit().putString("pkg", p).apply()
+        // בודקים מחדש מה על המסך (כשהבועה הייתה כבויה לא עקבנו)
+        visiblePkgs = emptySet()
+        NotchOverlay.service?.let { onWindowsChanged(it) }
         refresh()
     }
 
@@ -40,14 +46,48 @@ object FloatApp {
     private var shownPkg: String? = null
     private val dim = Runnable { bubble?.animate()?.alpha(0.6f)?.setDuration(400)?.start() }
 
+    /**
+     * האפליקציות שהחלונות שלהן מוצגים עכשיו על המסך (לפי החלונות עצמם, לא לפי האירוע האחרון).
+     * האירוע האחרון לבד טעה: מקלדת, חלונית של אפליקציה אחרת או הודעה קופצת "החליפו" את האפליקציה,
+     * והבועה הופיעה מעל האפליקציה עצמה או נעלמה סתם
+     */
+    @Volatile private var visiblePkgs: Set<String> = emptySet()
+
+    /** החלונות על המסך השתנו: בודקים אם האפליקציה של הבועה מוצגת עכשיו */
+    fun onWindowsChanged(s: AccessibilityService) {
+        if (pkg(s) == null) return
+        val list = runCatching { s.windows }.getOrNull() ?: return
+        val now = list.asSequence()
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .mapNotNull { w -> runCatching { w.root?.packageName?.toString() }.getOrNull() }
+            .toSet()
+        if (now.isEmpty() || now == visiblePkgs) return
+        visiblePkgs = now
+        refresh()
+    }
+
     /** להראות / להסתיר לפי ההגדרה והאפליקציה שפתוחה עכשיו */
     fun refresh() = main.post {
         val s = NotchOverlay.service
         val p = s?.let { pkg(it) }
-        val hideNow = p == null || NotchOverlay.currentPackage == p
         if (s == null || p == null) { remove(); return@post }
+        val locked = s.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        val inApp = if (visiblePkgs.isNotEmpty()) p in visiblePkgs else NotchOverlay.currentPackage == p
+        val hideNow = locked || inApp
         if (bubble == null || shownPkg != p) { remove(); add(s, p) }
-        bubble?.visibility = if (hideNow) View.GONE else View.VISIBLE
+        val v = bubble ?: return@post
+        v.visibility = if (hideNow) View.GONE else View.VISIBLE
+        // אחרי סיבוב מסך: הבועה לא נשארת מחוץ למסך
+        lp?.let { l -> if (!hideNow) keepOnScreen(s, v, l) }
+    }
+
+    private fun keepOnScreen(s: Context, v: View, l: WindowManager.LayoutParams) {
+        val dm = s.resources.displayMetrics
+        val x = l.x.coerceIn(0, (dm.widthPixels - l.width).coerceAtLeast(0))
+        val y = l.y.coerceIn(0, (dm.heightPixels - l.height).coerceAtLeast(0))
+        if (x == l.x && y == l.y) return
+        l.x = x; l.y = y
+        runCatching { NotchOverlay.wm?.updateViewLayout(v, l) }
     }
 
     fun remove() {

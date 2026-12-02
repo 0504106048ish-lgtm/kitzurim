@@ -101,12 +101,26 @@ object CarPopup {
         runCatching { if (inCar(l)) boost(l) else calm(l) }
     }
 
-    /** ברכב, וההודעה הזאת עצמה פורסמה כקופצת (אז היא קופצת גם בטלפון, ואין צורך בגלולה) */
+    /**
+     * ברכב, וההודעה הזאת עצמה באמת קפצה בטלפון (אז אין צורך בגלולה).
+     * חשיבות גבוהה לבד לא מספיקה: המסך כבוי או נעול, "נא לא להפריע" / מצב נהיגה, הודעה שמתריעה רק פעם אחת,
+     * או קבוצה שרק הסיכום שלה מתריע: בכל אלה החלון הקופץ לא מופיע, ובלי הגלולה לא היה מופיע בטלפון כלום
+     */
     fun popsNow(l: NotificationListenerService, sbn: android.service.notification.StatusBarNotification): Boolean {
         if (!on(l) || !inCar(l)) return false
         val r = NotificationListenerService.Ranking()
         if (!l.currentRanking.getRanking(sbn.key, r)) return false
-        return r.importance >= NotificationManager.IMPORTANCE_HIGH
+        if (r.importance < NotificationManager.IMPORTANCE_HIGH) return false
+        if (!r.matchesInterruptionFilter()) return false
+        if (r.suppressedVisualEffects and NotificationManager.Policy.SUPPRESSED_EFFECT_PEEK != 0) return false
+        if (runCatching { l.currentInterruptionFilter }.getOrDefault(0) > NotificationListenerService.INTERRUPTION_FILTER_ALL) return false
+        val power = l.getSystemService(android.os.PowerManager::class.java)
+        if (power?.isInteractive != true) return false
+        if (l.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) return false
+        val n = sbn.notification
+        if (n.flags and android.app.Notification.FLAG_ONLY_ALERT_ONCE != 0) return false
+        if (n.group != null && n.groupAlertBehavior == android.app.Notification.GROUP_ALERT_SUMMARY) return false
+        return true
     }
 
     private fun known(c: Context) = sp(c).getStringSet("known", emptySet()) ?: emptySet()

@@ -68,6 +68,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 
 /** המסך הראשי: החור של המצלמה. מה כל תנועה עושה, איך הטבעת נראית, וכיוון המיקום */
 class HomeActivity : ComponentActivity() {
@@ -1446,7 +1448,26 @@ private fun AppGesturesDialog(
 /** תנועה בכל מקום (pkg = null), או תנועה באפליקציה מסוימת */
 private data class Target(val g: Gesture, val pkg: String?)
 
-/** רשימת האפליקציות שבטלפון */
+/** סמלי אפליקציות שכבר נטענו (כדי שהגלילה ברשימה לא תטען אותם שוב ושוב) */
+private val appIconCache = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+
+/** הסמל של אפליקציה, נטען ברקע */
+@Composable
+private fun AppIcon(pkg: String, size: androidx.compose.ui.unit.Dp) {
+    val ctx = LocalContext.current
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
+    val bmp by androidx.compose.runtime.produceState(appIconCache[pkg], pkg) {
+        if (value != null) return@produceState
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { ctx.packageManager.getApplicationIcon(pkg).toBitmap(px, px).asImageBitmap() }.getOrNull()
+        }?.also { appIconCache[pkg] = it }
+    }
+    Box(Modifier.size(size)) {
+        bmp?.let { androidx.compose.foundation.Image(it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
+    }
+}
+
+/** רשימת האפליקציות שבטלפון: עם הסמל של כל אחת, וכוכב שמעלה אפליקציה לראש הרשימה */
 @Composable
 private fun AppPicker(onDismiss: () -> Unit, onPick: (String, String) -> Unit) {
     val ctx = LocalContext.current
@@ -1456,6 +1477,13 @@ private fun AppPicker(onDismiss: () -> Unit, onPick: (String, String) -> Unit) {
             .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
             .distinctBy { it.second }
             .sortedBy { it.first }
+    }
+    // מועדפים (⭐): תמיד בראש הרשימה
+    val favPrefs = remember { ctx.getSharedPreferences("app_picker", android.content.Context.MODE_PRIVATE) }
+    var favs by remember { mutableStateOf(favPrefs.getStringSet("fav", emptySet())?.toSet() ?: emptySet()) }
+    fun toggleFav(pkg: String) {
+        favs = if (pkg in favs) favs - pkg else favs + pkg
+        favPrefs.edit().putStringSet("fav", favs).apply()
     }
     var filter by remember { mutableStateOf("") }
     Dialog(onDismissRequest = onDismiss) {
@@ -1470,14 +1498,30 @@ private fun AppPicker(onDismiss: () -> Unit, onPick: (String, String) -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(apps.filter { filter.isBlank() || it.first.contains(filter, ignoreCase = true) }) { (name, pkg) ->
-                        Text(
-                            "📱  $name",
+                    val shown = apps
+                        .filter { filter.isBlank() || it.first.contains(filter, ignoreCase = true) }
+                        .sortedByDescending { it.second in favs } // מועדפים קודם, ובתוכם לפי א-ב
+                    items(shown, key = { it.second }) { (name, pkg) ->
+                        val fav = pkg in favs
+                        Row(
                             Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable { onPick(name, pkg) }
-                                .padding(vertical = 12.dp),
-                        )
+                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AppIcon(pkg, 36.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(name, Modifier.weight(1f))
+                            IconButton(onClick = { toggleFav(pkg) }) {
+                                Text(
+                                    if (fav) "★" else "☆",
+                                    fontSize = 24.sp,
+                                    color = if (fav) Color(0xFFFFC93C) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                 }
             }

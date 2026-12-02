@@ -173,6 +173,8 @@ object NotchOverlay {
                 // המסך נכבה: אם הבהירות הייתה דינמית לפני שכיוונו בחור, היא חוזרת להיות דינמית
                 if (i.action == Intent.ACTION_SCREEN_OFF) Brightness.restoreAuto(c)
                 if (!NotchPrefs.onLockScreen(c)) refresh()
+                // הבועה הצפה: לא על מסך הנעילה, וחוזרת כשפותחים
+                FloatApp.refresh()
             }
         }
         lockReceiver = l

@@ -48,6 +48,8 @@ class AutoSendService : AccessibilityService() {
         // מסך מלא: שורת המצב נעלמה מהמסך
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             checkFullscreen()
+            // הבועה הצפה: מתחבאת רק כשהאפליקציה שלה באמת על המסך
+            runCatching { FloatApp.onWindowsChanged(this) }
         }
 
         // העתקת טקסט: הגלולה מראה מה הועתק
@@ -106,5 +108,6 @@ class AutoSendService : AccessibilityService() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         NotchOverlay.refresh()
+        FloatApp.refresh()
     }
 }
