@@ -784,8 +784,14 @@ object LivePill {
         val ownCall = Calls.main()
         val ownAt = ownCall?.let { Calls.answeredAt[it] }
         val at = ownAt ?: answeredAt.takeIf { it > 0 }
-        val shown = (if (ownCall != null) callShortName(s) else null) ?: callName ?: "שיחה"
-        val name = label(s, shown, 12.5f, Color.WHITE, bold = true)
+        // בתפריט יש מקום: השם המלא (בגלולה הקטנה נשאר רק השם הפרטי). שם ארוך מדי נחתך עם "…"
+        val fullName = ownCall?.let { c -> runCatching { Calls.name(s, c) }.getOrNull() }?.trim()?.takeIf { it.isNotBlank() }
+        val shown = fullName ?: callName ?: "שיחה"
+        val name = label(s, shown, 12.5f, Color.WHITE, bold = true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = (150 * d).toInt()
+        }
         val time = label(s, if (at != null) clock(System.currentTimeMillis() - at) else "מחייג…", 12f, green).apply {
             textDirection = View.TEXT_DIRECTION_LTR
             fontFeatureSettings = "tnum"
