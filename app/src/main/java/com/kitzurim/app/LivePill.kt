@@ -784,14 +784,11 @@ object LivePill {
         val ownCall = Calls.main()
         val ownAt = ownCall?.let { Calls.answeredAt[it] }
         val at = ownAt ?: answeredAt.takeIf { it > 0 }
-        // בתפריט יש מקום: השם המלא (בגלולה הקטנה נשאר רק השם הפרטי). שם ארוך מדי נחתך עם "…"
+        // בתפריט יש מקום: השם המלא (בגלולה הקטנה נשאר רק השם הפרטי).
+        // בלי רוחב קבוע: אם באמת אין מקום, הגלולה מגלגלת את השם (fit) במקום לחתוך אותו
         val fullName = ownCall?.let { c -> runCatching { Calls.name(s, c) }.getOrNull() }?.trim()?.takeIf { it.isNotBlank() }
         val shown = fullName ?: callName ?: "שיחה"
-        val name = label(s, shown, 12.5f, Color.WHITE, bold = true).apply {
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            maxWidth = (150 * d).toInt()
-        }
+        val name = label(s, shown, 12.5f, Color.WHITE, bold = true)
         val time = label(s, if (at != null) clock(System.currentTimeMillis() - at) else "מחייג…", 12f, green).apply {
             textDirection = View.TEXT_DIRECTION_LTR
             fontFeatureSettings = "tnum"
@@ -2268,7 +2265,8 @@ object LivePill {
                     val moving = if (lead != null && longBody != null) {
                         val nameV = label(s, "$lead:", 12.5f, Color.WHITE, bold = true).apply {
                             textDirection = View.TEXT_DIRECTION_RTL
-                            maxWidth = (110 * d).toInt()
+                            // כל המקום שיש מימין לחור (ליד התמונה), ולא 110 קבוע שחתך גם שמות קצרים יחסית
+                            maxWidth = (maxSide - iconW - (10 * d).toInt()).coerceAtLeast((110 * d).toInt())
                             ellipsize = android.text.TextUtils.TruncateAt.END
                             setSingleLine(true)
                         }
