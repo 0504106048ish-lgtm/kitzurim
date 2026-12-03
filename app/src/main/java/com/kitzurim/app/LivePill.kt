@@ -507,7 +507,8 @@ object LivePill {
                     }
                 } else if (kind != "incall") {
                     // קיצורים היא אפליקציית הטלפון: גם בזמן חיוג השם, ו"…" במקום הזמן (כמו אצל סמסונג)
-                    if (own) callMark(green, "…", callShortName(s)) else callMark(green)
+                    // "מחייג" במילים (שלוש נקודות קטנות לא נראו טוב)
+                    if (own) callMark(green, "מחייג", callShortName(s)) else callMark(green)
                 }
             }
             // ענו עכשיו: גדול עם השם והזמן
@@ -538,6 +539,8 @@ object LivePill {
     /** השם הפרטי של מי שמדברים איתו (מילה ראשונה, קצר), לגלולה הקטנה */
     private fun callShortName(s: Context): String? {
         val full = runCatching { Calls.main()?.let { Calls.name(s, it) } }.getOrNull() ?: callName ?: return null
+        // מספר (לא שמור): את כל המספר, אף פעם לא חותכים מספר
+        if (full.count { it.isDigit() } >= 7 && full.none { it.isLetter() }) return full.filter { it.isDigit() || it == '+' }
         val first = full.trim().split(' ').firstOrNull { it.isNotBlank() } ?: return null
         return if (first.length > 9) first.take(8) + "…" else first
     }
@@ -564,7 +567,8 @@ object LivePill {
                 left.addView(tv)
                 timerText = tv
                 if (name != null) right.addView(label(ctx, name, 12f, Color.WHITE, bold = true).apply {
-                    textDirection = View.TEXT_DIRECTION_RTL
+                    // מספר נכתב משמאל לימין (אחרת ה"…" והספרות מתהפכים)
+                    textDirection = if (name.none { it.isLetter() }) View.TEXT_DIRECTION_LTR else View.TEXT_DIRECTION_RTL
                 }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (4 * d).toInt() })
                 right.addView(phoneIcon(ctx, green))
                 return@show
