@@ -60,8 +60,6 @@ class ReplyListener : NotificationListenerService() {
         "com.instagram.android" to 0xFFE1306C.toInt(),
     )
 
-    /** אפליקציות שההודעות שלהן עוברות לרכב דרך קיצורים */
-    private val carApps = setOf("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "com.instagram.android", "com.facebook.orca")
 
     private fun lightFor(sbn: StatusBarNotification) {
         val n = sbn.notification
@@ -226,29 +224,11 @@ class ReplyListener : NotificationListenerService() {
         }
         val pillTitle = if (isGroup) style?.conversationTitle?.toString()?.takeIf { it.isNotBlank() } ?: sender else sender
         val m = LastMsg(sender, text, color, n.contentIntent, reply, read, sbn.key, photo, thumb, sbn.packageName)
-        // אנדרואיד אוטו: מחוברים לרכב? ההודעה עוברת גם למסך הרכב (הקראה ותשובה בקול)
-        // (הודעות SMS כבר מגיעות לרכב לבד, אז רק אפליקציות צ'אט, כדי שלא יהיו פעמיים)
-        // אפליקציה שכבר מגיעה לרכב לבד (כמו וואטסאפ: הודעה בסגנון צ'אט + "השב" + "סמן כנקרא"):
-        // לא מעבירים עותק, אחרת ההודעה מופיעה ברכב פעמיים
-        // אבל אנדרואיד אוטו מראה אותה לבד רק אם ההתראה "קופצת" (חשיבות גבוהה). כשהחלון הקופץ של וואטסאפ כבוי
-        // היא לא מגיעה לרכב בכלל, ואז כן מעבירים עותק (אחרת לא מופיע כלום)
-        // (נבדק ברכב: גם כשהחלון הקופץ של וואטסאפ כבוי היא כן מופיעה ברשימה של הרכב, רק בלי לקפוץ.
-        //  אז עותק תמיד יצר כפילות: מעבירים עותק רק לאפליקציה שלא מגיעה לרכב בכלל)
-        val native = style != null && reply != null && Build.VERSION.SDK_INT >= 28 &&
-            acts.any { it.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ }
-        if (native) {
-            CarMirror.removed(this, sbn.key)
-            // בדיקה: מה בדיוק ההודעה הזאת מבקשת מהטלפון (קופצת? בשקט? חסומה ב"נא לא להפריע"?)
-            if (WaBlock.isWhatsApp(sbn.packageName)) runCatching { CarPopup.inspect(this, sbn) }
-        } else if (sbn.packageName in carApps && NotchPrefs.carApp(this, sbn.packageName)) {
-            // סמס אף פעם לא מעבירים: אפליקציית ההודעות כבר מגיעה לרכב לבד, ועותק יצר סמס כפול ברכב ובטלפון
-            val group = style?.isGroupConversation == true
-            val who = last?.person?.name?.toString()?.takeIf { it.isNotBlank() } ?: sender
-            // תמונת הפרופיל של מי ששלח (כמו שוואטסאפ מראה), שתופיע גם ברכב
-            val icon = last?.person?.icon
-                ?: n.getLargeIcon()?.let { runCatching { androidx.core.graphics.drawable.IconCompat.createFromIcon(this, it) }.getOrNull() }
-            CarMirror.mirror(this, sbn.key, who, text, if (group) (style?.conversationTitle?.toString() ?: sender) else null, reply, read, icon, n.contentIntent)
-        }
+        // אף פעם לא מעבירים עותק לרכב: כל אפליקציה מגיעה לרכב לבד, והעותק הופיע פעמיים גם ברכב וגם בטלפון.
+        // מורידים עותקים שנשארו מגרסאות קודמות
+        CarMirror.clearAll(this)
+        // בדיקה: מה בדיוק ההודעה הזאת מבקשת מהטלפון (קופצת? בשקט? חסומה ב"נא לא להפריע"?)
+        if (WaBlock.isWhatsApp(sbn.packageName)) runCatching { CarPopup.inspect(this, sbn) }
         // כל אפליקציה שמגיעה לגלולה: ברכב ההודעות שלה קופצות, ובטלפון רק הגלולה (בלי החלון הקופץ שלה)
         // האם ההודעה הזאת עצמה קפצה (לפי איך שהיא באמת פורסמה, לפני שמשנים משהו בערוץ)
         val popped = runCatching { CarPopup.popsNow(this, sbn) }.getOrDefault(false)

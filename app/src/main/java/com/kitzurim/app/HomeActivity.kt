@@ -972,23 +972,6 @@ fun HomeScreen(resumes: Int) {
                             refresh++
                         }) { Text("🔔 להדליק עכשיו את הקפיצה של וואטסאפ") }
                     }
-                    SwitchLine("להעביר הודעות למסך הרכב", NotchPrefs.carMirror(ctx), demo = { LivePill.explain("🚗", "מחוברים לאנדרואיד אוטו: הודעות מוואטסאפ קופצות במסך הרכב ונקראות בקול") }) {
-                        NotchPrefs.setCarMirror(ctx, it); refresh++
-                    }
-                    // SMS לא ברשימה: הן מגיעות לרכב לבד, ועותק יצר כפילות
-                    if (NotchPrefs.carMirror(ctx)) {
-                        Text("מאילו אפליקציות:", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                        val carList = NotchPrefs.CAR_APPS
-                            .filter { (pkg, _) -> ctx.packageManager.getLaunchIntentForPackage(pkg) != null }
-                        // "הכל": מדליק (או מכבה) את כולן בבת אחת. רוצים הכל חוץ מאחת? מדליקים הכל ומכבים רק אותה
-                        if (carList.size > 1) SwitchLine("✅ הכל", carList.all { (pkg, _) -> NotchPrefs.carApp(ctx, pkg) }) { on ->
-                            carList.forEach { (pkg, _) -> NotchPrefs.setCarApp(ctx, pkg, on) }
-                            refresh++
-                        }
-                        carList.forEach { (pkg, name) ->
-                            SwitchLine(name, NotchPrefs.carApp(ctx, pkg)) { NotchPrefs.setCarApp(ctx, pkg, it); refresh++ }
-                        }
-                    }
                     Text(
                         "פעם אחת: אנדרואיד אוטו מציג רק אפליקציות מחנות Play. כדי שיציג גם את קיצורים:\n1. פותחים את הגדרות אנדרואיד אוטו (בכפתור כאן)\n2. לוחצים 10 פעמים על \"גרסה\" למטה, ומאשרים\n3. בתפריט ⋮ למעלה ← הגדרות מפתח ← מסמנים \"מקורות לא ידועים\"",
                         style = MaterialTheme.typography.bodySmall,
