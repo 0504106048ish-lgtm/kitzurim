@@ -188,11 +188,6 @@ fun SettingsScreen(
                                     })
                                 }
                             }
-                        Text(
-                            "הודעות SMS בדרך כלל מגיעות לרכב לבד. מדליקים אותן כאן רק אם הן לא קופצות ברכב.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             }

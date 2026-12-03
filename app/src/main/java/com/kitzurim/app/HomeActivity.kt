@@ -975,7 +975,7 @@ fun HomeScreen(resumes: Int) {
                     SwitchLine("להעביר הודעות למסך הרכב", NotchPrefs.carMirror(ctx), demo = { LivePill.explain("🚗", "מחוברים לאנדרואיד אוטו: הודעות מוואטסאפ קופצות במסך הרכב ונקראות בקול") }) {
                         NotchPrefs.setCarMirror(ctx, it); refresh++
                     }
-                    // SMS: בדרך כלל מגיעות לרכב לבד. אם כיבית גם להן את החלון הקופץ, מדליקים כאן
+                    // SMS לא ברשימה: הן מגיעות לרכב לבד, ועותק יצר כפילות
                     if (NotchPrefs.carMirror(ctx)) {
                         Text("מאילו אפליקציות:", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                         val carList = NotchPrefs.CAR_APPS

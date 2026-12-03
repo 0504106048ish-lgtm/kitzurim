@@ -62,7 +62,6 @@ class ReplyListener : NotificationListenerService() {
 
     /** אפליקציות שההודעות שלהן עוברות לרכב דרך קיצורים */
     private val carApps = setOf("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "com.instagram.android", "com.facebook.orca")
-    private val smsApps = setOf("com.samsung.android.messaging", "com.google.android.apps.messaging")
 
     private fun lightFor(sbn: StatusBarNotification) {
         val n = sbn.notification
@@ -241,7 +240,8 @@ class ReplyListener : NotificationListenerService() {
             CarMirror.removed(this, sbn.key)
             // בדיקה: מה בדיוק ההודעה הזאת מבקשת מהטלפון (קופצת? בשקט? חסומה ב"נא לא להפריע"?)
             if (WaBlock.isWhatsApp(sbn.packageName)) runCatching { CarPopup.inspect(this, sbn) }
-        } else if ((sbn.packageName in carApps || sbn.packageName in smsApps) && NotchPrefs.carApp(this, sbn.packageName)) {
+        } else if (sbn.packageName in carApps && NotchPrefs.carApp(this, sbn.packageName)) {
+            // סמס אף פעם לא מעבירים: אפליקציית ההודעות כבר מגיעה לרכב לבד, ועותק יצר סמס כפול ברכב ובטלפון
             val group = style?.isGroupConversation == true
             val who = last?.person?.name?.toString()?.takeIf { it.isNotBlank() } ?: sender
             // תמונת הפרופיל של מי ששלח (כמו שוואטסאפ מראה), שתופיע גם ברכב

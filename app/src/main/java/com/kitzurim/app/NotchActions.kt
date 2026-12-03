@@ -447,8 +447,6 @@ object NotchPrefs {
         "org.telegram.messenger" to "טלגרם",
         "com.facebook.orca" to "מסנג'ר",
         "com.instagram.android" to "אינסטגרם",
-        "com.samsung.android.messaging" to "הודעות (SMS)",
-        "com.google.android.apps.messaging" to "הודעות של גוגל (SMS)",
     )
 
     /** האם להעביר לרכב הודעות מהאפליקציה הזו (צ'אט דלוק כברירת מחדל, SMS לפי המתג הישן) */
