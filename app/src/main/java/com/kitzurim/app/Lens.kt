@@ -13,6 +13,7 @@ import android.graphics.Shader
 import android.os.Build
 import android.view.Display
 import android.view.View
+import kotlin.math.min
 
 /**
  * גלולת זכוכית-עדשה: מה שמאחורי הגלולה נראה דרכה, מוגדל, מטושטש, ומתעקם לכיוון הקצוות.
@@ -24,7 +25,7 @@ object Lens {
     /** פי כמה התמונה קטנה מהמסך (גם מטשטש, וגם חוסך זיכרון) */
     private const val DS = 4
     /** כמה מוגדל מה שמאחור */
-    const val ZOOM = 1.35f
+    const val ZOOM = 1.25f
 
     @Volatile var shot: Bitmap? = null
         private set
@@ -51,7 +52,7 @@ object Lens {
                         val hw = Bitmap.wrapHardwareBuffer(r.hardwareBuffer, r.colorSpace)
                         if (hw != null) {
                             // רק החלק העליון (שם הגלולה והנגן), מוקטן
-                            val topH = (hw.height * 0.3f).toInt().coerceAtLeast(1)
+                            val topH = (hw.height * 0.45f).toInt().coerceAtLeast(1)
                             val sw = hw.copy(Bitmap.Config.ARGB_8888, false)
                             hw.recycle()
                             r.hardwareBuffer.close()
@@ -121,6 +122,7 @@ object Lens {
         uniform float radius;
         uniform float zoom;
         uniform float strength;
+        uniform float bevel;
         uniform float ds;
         float sdBox(float2 p, float2 b, float r) {
             float2 q = abs(p) - b + r;
@@ -131,7 +133,7 @@ object Lens {
             float2 rel = p - c;
             float inside = -sdBox(rel, c, radius);
             // ככל שקרובים לקצה, הזכוכית "מושכת" פנימה יותר (כמו עדשה עבה)
-            float t = 1.0 - clamp(inside / max(c.y, 1.0), 0.0, 1.0);
+            float t = 1.0 - clamp(inside / max(bevel, 1.0), 0.0, 1.0);
             float k = t * t * (3.0 - 2.0 * t);
             float e = 1.0;
             float2 g = float2(sdBox(rel + float2(e, 0.0), c, radius) - sdBox(rel - float2(e, 0.0), c, radius),
@@ -178,13 +180,20 @@ object Lens {
             val key = "${b.generationId}:${ox.toInt() / 8}:${oy.toInt() / 8}:${rect.width().toInt() / 8}:${rect.height().toInt() / 8}"
             if (key != lumKey) { lumKey = key; light = luminance(b, ox, oy, rect.width(), rect.height()) > 0.6f }
 
+            // גלולה קטנה: הגדלה ועיקום מורגשים. כרטיס גדול (הנגן): כמעט בלי הגדלה, ורק פס דק בקצה מתעקם,
+            // אחרת כל מה שמאחור נהיה כתם ענק
+            val small = rect.height() <= 48 * d
+            val zoom = if (small) ZOOM else 1.06f
+            val bevel = min(rect.height() / 2f, 14 * d)
+            val strength = min(bevel * 0.7f, 12 * d)
             val rt = runtime
             if (Build.VERSION.SDK_INT >= 33 && rt is android.graphics.RuntimeShader) {
                 rt.setFloatUniform("size", rect.width(), rect.height())
                 rt.setFloatUniform("origin", ox, oy)
                 rt.setFloatUniform("radius", r.coerceAtMost(rect.height() / 2f))
-                rt.setFloatUniform("zoom", ZOOM)
-                rt.setFloatUniform("strength", 30 * d)
+                rt.setFloatUniform("zoom", zoom)
+                rt.setFloatUniform("strength", strength)
+                rt.setFloatUniform("bevel", bevel)
                 rt.setFloatUniform("ds", DS.toFloat())
                 m.reset(); m.setTranslate(rect.left, rect.top)
                 rt.setLocalMatrix(m)
@@ -193,8 +202,8 @@ object Lens {
                 // אנדרואיד 11-12: רק הגדלה, בלי עיקום בקצוות
                 val cx = rect.width() / 2f; val cy = rect.height() / 2f
                 m.reset()
-                m.setScale(DS * ZOOM, DS * ZOOM)
-                m.postTranslate(rect.left + cx - (ox + cx) * ZOOM, rect.top + cy - (oy + cy) * ZOOM)
+                m.setScale(DS * zoom, DS * zoom)
+                m.postTranslate(rect.left + cx - (ox + cx) * zoom, rect.top + cy - (oy + cy) * zoom)
                 bs.setLocalMatrix(m)
                 paint.shader = bs
             }
@@ -244,6 +253,12 @@ internal fun lensRecolor(root: android.view.View, light: Boolean) {
             val orig = (v.getTag(key) as? Int) ?: v.currentTextColor.also { v.setTag(key, it) }
             val want = lensInkFor(orig, light)
             if (v.currentTextColor != want) v.setTextColor(want)
+            // צבעים בתוך הטקסט (שם בלבן, הודעה באפור): גם הם
+            val t = v.text
+            if (t is android.text.Spanned && t.getSpans(0, t.length, android.text.style.ForegroundColorSpan::class.java).isNotEmpty()) {
+                val sb = t as? android.text.Spannable ?: android.text.SpannableStringBuilder(t)
+                if (lensSpans(sb, light)) { if (sb !== t) v.text = sb else v.invalidate() }
+            }
         }
         if (v is LensInk) v.lensInk(light)
         if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
@@ -256,6 +271,29 @@ internal interface LensInk { fun lensInk(light: Boolean) }
 
 /** לבן (או כמעט) על זכוכית בהירה: כהה. כל צבע אחר נשאר */
 internal fun lensInkFor(orig: Int, light: Boolean): Int {
-    val lum = (0.299f * Color.red(orig) + 0.587f * Color.green(orig) + 0.114f * Color.blue(orig)) / 255f
-    return if (light && lum > 0.72f) Color.argb(Color.alpha(orig), 18, 20, 26) else orig
+    if (!light) return orig
+    val hsv = FloatArray(3)
+    Color.colorToHSV(orig, hsv)
+    // רק לבן ואפור (בלי צבע). ירוק, כחול וכו' נשארים
+    if (hsv[1] > 0.28f || hsv[2] < 0.5f) return orig
+    val a = Color.alpha(orig)
+    return if (hsv[2] > 0.88f) Color.argb(a, 18, 20, 26) else Color.argb(a, 70, 76, 88)
+}
+
+/** צבע בתוך טקסט שהוחלף, עם הצבע המקורי (כדי לחזור אליו) */
+internal class LensSpan(val orig: Int, color: Int) : android.text.style.ForegroundColorSpan(color)
+
+/** מחליף את הצבעים בתוך הטקסט. true = משהו השתנה */
+internal fun lensSpans(t: android.text.Spannable, light: Boolean): Boolean {
+    var changed = false
+    for (sp in t.getSpans(0, t.length, android.text.style.ForegroundColorSpan::class.java)) {
+        val orig = (sp as? LensSpan)?.orig ?: sp.foregroundColor
+        val want = lensInkFor(orig, light)
+        if (want == sp.foregroundColor) continue
+        val st = t.getSpanStart(sp); val en = t.getSpanEnd(sp); val fl = t.getSpanFlags(sp)
+        t.removeSpan(sp)
+        t.setSpan(LensSpan(orig, want), st, en, fl)
+        changed = true
+    }
+    return changed
 }

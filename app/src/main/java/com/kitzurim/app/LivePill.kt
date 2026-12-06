@@ -3029,6 +3029,7 @@ class MarqueeText(ctx: Context, raw: CharSequence, sp: Float, color: Int) : View
     private val baseInk = color
     override fun lensInk(light: Boolean) {
         paint.color = lensInkFor(baseInk, light)
+        (text as? android.text.Spannable)?.let { lensSpans(it, light) }
         paint.setShadowLayer(if (light) 0f else 1.5f * d, 0f, 0.5f * d, Color.argb(150, 0, 0, 0))
         invalidate()
     }
@@ -3316,7 +3317,13 @@ class GlassDrawable(private val d: Float) : GradientDrawable() {
  * גוררים עליו כדי לקפוץ בשיר
  */
 @SuppressLint("ViewConstructor")
-class WaveBar(ctx: Context, private val onSeek: (Float) -> Unit, private val onDrag: (Boolean) -> Unit) : View(ctx) {
+class WaveBar(ctx: Context, private val onSeek: (Float) -> Unit, private val onDrag: (Boolean) -> Unit) : View(ctx), LensInk {
+    // על זכוכית בהירה: פסים כהים
+    private var ink = Color.WHITE
+    override fun lensInk(light: Boolean) {
+        val want = if (light) Color.rgb(18, 20, 26) else Color.WHITE
+        if (want != ink) { ink = want; invalidate() }
+    }
     private val d = ctx.resources.displayMetrics.density
     /** 0 עד 1000 */
     var progress = 0
@@ -3359,10 +3366,10 @@ class WaveBar(ctx: Context, private val onSeek: (Float) -> Unit, private val onD
             val h = height * (0.22f + 0.78f * wave).coerceIn(0.22f, 1f)
             val x = i * (bw + gap)
             r.set(x, (height - h) / 2, x + bw, (height + h) / 2)
-            paint.color = Color.argb(60, 255, 255, 255)
+            paint.color = Color.argb(60, Color.red(ink), Color.green(ink), Color.blue(ink))
             c.drawRoundRect(r, bw / 2, bw / 2, paint)
             if (edge > x) {
-                paint.color = Color.WHITE
+                paint.color = ink
                 c.save()
                 c.clipRect(x, 0f, kotlin.math.min(edge, x + bw), height.toFloat())
                 c.drawRoundRect(r, bw / 2, bw / 2, paint)
