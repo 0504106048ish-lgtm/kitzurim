@@ -1636,11 +1636,12 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
             }
         }
     }
-    // גללת רחוק: חץ קטן בפינה שמחזיר לראש הרשימה (בפינה השנייה מכפתור המקלדת)
+    // גללת רחוק: חץ קטן שמחזיר לראש הרשימה, מעל כפתור המקלדת (באותו צד, נוח לאגודל)
     val far by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 6 } }
     androidx.compose.animation.AnimatedVisibility(
         visible = far && !selecting,
-        modifier = Modifier.align(Alignment.BottomEnd).padding(22.dp),
+        // כפתור המקלדת: 66dp עם ריווח 18dp מהפינה. החץ (48dp) ממורכז מעליו
+        modifier = Modifier.align(Alignment.BottomStart).padding(start = 27.dp, bottom = 96.dp),
         enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.6f),
         exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.6f),
     ) {
