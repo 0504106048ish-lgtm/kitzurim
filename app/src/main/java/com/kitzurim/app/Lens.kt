@@ -253,6 +253,12 @@ internal fun lensRecolor(root: android.view.View, light: Boolean) {
             val orig = (v.getTag(key) as? Int) ?: v.currentTextColor.also { v.setTag(key, it) }
             val want = lensInkFor(orig, light)
             if (v.currentTextColor != want) v.setTextColor(want)
+            // הצל השחור מתחת לכתב (שעוזר ללבן) מטשטש כתב כהה: על זכוכית בהירה בלי צל, כדי שיהיה חד
+            @Suppress("UNCHECKED_CAST")
+            val sh = (v.getTag(R.id.lens_orig_shadow) as? Array<Any>)
+                ?: arrayOf<Any>(v.shadowRadius, v.shadowDx, v.shadowDy, v.shadowColor).also { v.setTag(R.id.lens_orig_shadow, it) }
+            val wantR = if (light) 0f else sh[0] as Float
+            if (v.shadowRadius != wantR) v.setShadowLayer(wantR, sh[1] as Float, sh[2] as Float, sh[3] as Int)
             // צבעים בתוך הטקסט (שם בלבן, הודעה באפור): גם הם
             val t = v.text
             if (t is android.text.Spanned && t.getSpans(0, t.length, android.text.style.ForegroundColorSpan::class.java).isNotEmpty()) {

@@ -2,4 +2,5 @@
 <resources>
     <!-- הצבע המקורי של כתב בגלולה (כשהזכוכית בהירה הוא מתחלף לכהה) -->
     <item name="lens_orig_color" type="id" />
+    <item name="lens_orig_shadow" type="id" />
 </resources>
