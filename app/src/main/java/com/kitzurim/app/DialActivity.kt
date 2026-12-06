@@ -15,6 +15,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.foundation.clickable
@@ -912,7 +913,6 @@ private fun smartSearch(digits: String, contacts: List<PhoneEntry>, limit: Int =
     }.sortedWith(compareBy({ it.first }, { it.second.name })).map { it.second }.take(limit)
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 /**
  * איפה לשים קווים במספר (רק לתצוגה): אחרי אילו ספרות. 050-123-4567, 03-123-4567, 1-800-123-456, +972-50-123-4567.
  * מספר עם * או #, או מספר מחו"ל: בלי קווים
@@ -950,6 +950,7 @@ internal fun fmtPhone(raw: String): String {
     return buildString { n.forEachIndexed { i, c -> append(c); if (i in d) append('-') } }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<PhoneEntry>, onCall: (String) -> Unit) {
     val ctx = LocalContext.current
@@ -1137,7 +1138,7 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                             fontSize = numSize,
                             maxLines = 1,
                             modifier = Modifier.pointerInput(i, number) {
-                                androidx.compose.foundation.gestures.detectTapGestures(
+                                detectTapGestures(
                                     onTap = { o ->
                                         val c = if (o.x < size.width / 2f) i else i + 1
                                         cursor = if (c >= number.length) -1 else c
@@ -1154,7 +1155,7 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                             fontSize = numSize,
                             maxLines = 1,
                             modifier = Modifier.padding(horizontal = 1.dp).pointerInput(i, number) {
-                                androidx.compose.foundation.gestures.detectTapGestures(onTap = { cursor = i + 1; openPad(); buzz() })
+                                detectTapGestures(onTap = { cursor = i + 1; openPad(); buzz() })
                             },
                         )
                     }
