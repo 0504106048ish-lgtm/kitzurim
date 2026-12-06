@@ -1,0 +1,233 @@
+package com.kitzurim.app
+
+import android.accessibilityservice.AccessibilityService
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.os.Build
+import android.view.Display
+import android.view.View
+
+/**
+ * גלולת זכוכית-עדשה: מה שמאחורי הגלולה נראה דרכה, מוגדל, מטושטש, ומתעקם לכיוון הקצוות.
+ * אנדרואיד לא נותן לראות "חי" מה שמתחת, אז ברגע שגלולה מופיעה מצלמים פעם אחת את החלק העליון
+ * של המסך (דרך שירות הנגישות, מאנדרואיד 11), מקטינים ומטשטשים, ומציירים ממנו את הזכוכית.
+ * אין תמונה (טלפון ישן, אפליקציה שחוסמת צילום): הזכוכית הכהה הרגילה
+ */
+object Lens {
+    /** פי כמה התמונה קטנה מהמסך (גם מטשטש, וגם חוסך זיכרון) */
+    private const val DS = 4
+    /** כמה מוגדל מה שמאחור */
+    const val ZOOM = 1.35f
+
+    @Volatile var shot: Bitmap? = null
+        private set
+    /** כמה פעמים התמונה התחלפה: הציור יודע לחשב מחדש */
+    @Volatile var version = 0
+        private set
+    private var busy = false
+
+    /** האם הגלולה תהיה זכוכית (אפשר לכבות: "מסגרת לגלולה" כבויה = שחור רגיל) */
+    fun supported() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+
+    /**
+     * לצלם את מה שמאחור. רק כשאין גלולה על המסך (אחרת היינו מצלמים את הגלולה עצמה);
+     * בזמן שגלולה פתוחה ומתחלפת נשארים עם התמונה מהרגע שהיא הופיעה
+     */
+    fun capture(s: AccessibilityService, pillOnScreen: Boolean, onReady: () -> Unit = {}) {
+        if (!supported() || pillOnScreen || busy) return
+        busy = true
+        runCatching {
+            s.takeScreenshot(Display.DEFAULT_DISPLAY, s.mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
+                override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
+                    busy = false
+                    runCatching {
+                        val hw = Bitmap.wrapHardwareBuffer(r.hardwareBuffer, r.colorSpace)
+                        if (hw != null) {
+                            // רק החלק העליון (שם הגלולה והנגן), מוקטן
+                            val topH = (hw.height * 0.3f).toInt().coerceAtLeast(1)
+                            val sw = hw.copy(Bitmap.Config.ARGB_8888, false)
+                            hw.recycle()
+                            r.hardwareBuffer.close()
+                            val small = Bitmap.createScaledBitmap(
+                                Bitmap.createBitmap(sw, 0, 0, sw.width, topH),
+                                (sw.width / DS).coerceAtLeast(1), (topH / DS).coerceAtLeast(1), true,
+                            ).copy(Bitmap.Config.ARGB_8888, true)
+                            sw.recycle()
+                            blur(small, 3)
+                            shot = small
+                            version++
+                            onReady()
+                        }
+                    }
+                }
+                override fun onFailure(errorCode: Int) {
+                    // אפליקציה שחוסמת צילום (בנק וכו'), או צילום מהר מדי: בלי עדשה הפעם
+                    busy = false
+                    if (errorCode != AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) { shot = null; version++ }
+                    onReady()
+                }
+            })
+        }.onFailure { busy = false }
+    }
+
+    /** טשטוש מהיר: שני מעברים של ממוצע בקופסה, לרוחב ולגובה */
+    private fun blur(b: Bitmap, radius: Int) {
+        val w = b.width; val h = b.height
+        val px = IntArray(w * h)
+        b.getPixels(px, 0, w, 0, 0, w, h)
+        val tmp = IntArray(w * h)
+        repeat(2) {
+            boxPass(px, tmp, w, h, radius, true)
+            boxPass(tmp, px, w, h, radius, false)
+        }
+        b.setPixels(px, 0, w, 0, 0, w, h)
+    }
+
+    private fun boxPass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+        val len = if (horizontal) w else h
+        val lines = if (horizontal) h else w
+        for (l in 0 until lines) {
+            var sr = 0; var sg = 0; var sb = 0
+            fun at(i: Int): Int {
+                val k = i.coerceIn(0, len - 1)
+                return if (horizontal) src[l * w + k] else src[k * w + l]
+            }
+            for (i in -r..r) { val c = at(i); sr += (c shr 16) and 255; sg += (c shr 8) and 255; sb += c and 255 }
+            val n = 2 * r + 1
+            for (i in 0 until len) {
+                val o = if (horizontal) l * w + i else i * w + l
+                dst[o] = (255 shl 24) or ((sr / n) shl 16) or ((sg / n) shl 8) or (sb / n)
+                val a = at(i - r); val b = at(i + r + 1)
+                sr += ((b shr 16) and 255) - ((a shr 16) and 255)
+                sg += ((b shr 8) and 255) - ((a shr 8) and 255)
+                sb += (b and 255) - (a and 255)
+            }
+        }
+    }
+
+    // ── הציור ──
+
+    private const val AGSL = """
+        uniform shader img;
+        uniform float2 size;
+        uniform float2 origin;
+        uniform float radius;
+        uniform float zoom;
+        uniform float strength;
+        uniform float ds;
+        float sdBox(float2 p, float2 b, float r) {
+            float2 q = abs(p) - b + r;
+            return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+        }
+        half4 main(float2 p) {
+            float2 c = size * 0.5;
+            float2 rel = p - c;
+            float inside = -sdBox(rel, c, radius);
+            // ככל שקרובים לקצה, הזכוכית "מושכת" פנימה יותר (כמו עדשה עבה)
+            float t = 1.0 - clamp(inside / max(c.y, 1.0), 0.0, 1.0);
+            float k = t * t * (3.0 - 2.0 * t);
+            float e = 1.0;
+            float2 g = float2(sdBox(rel + float2(e, 0.0), c, radius) - sdBox(rel - float2(e, 0.0), c, radius),
+                              sdBox(rel + float2(0.0, e), c, radius) - sdBox(rel - float2(0.0, e), c, radius));
+            float gl = length(g);
+            float2 n = gl > 0.0001 ? g / gl : float2(0.0);
+            float2 src = c + rel / zoom - n * k * strength;
+            return img.eval((origin + src) / ds);
+        }
+    """
+
+    /** מצייר את העדשה בתוך המלבן המעוגל. false = אין תמונה, לצייר את הזכוכית הרגילה */
+    class Painter(private val d: Float) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val tint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val clip = Path()
+        private val loc = IntArray(2)
+        private val m = Matrix()
+        private var shaderFor: Bitmap? = null
+        private var bmpShader: BitmapShader? = null
+        private var runtime: Any? = null
+        private var lumKey = ""
+        /** הרקע מאחור בהיר: גוון כהה יותר, כדי שהכתב הלבן יהיה קריא */
+        var light = false
+            private set
+
+        fun draw(c: Canvas, host: View?, rect: RectF, r: Float): Boolean {
+            val b = shot ?: return false
+            if (host == null || !host.isAttachedToWindow) return false
+            host.getLocationOnScreen(loc)
+            val ox = loc[0] + rect.left
+            val oy = loc[1] + rect.top
+            if (shaderFor !== b) {
+                shaderFor = b
+                bmpShader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).also {
+                    if (Build.VERSION.SDK_INT >= 33) it.filterMode = BitmapShader.FILTER_MODE_LINEAR
+                }
+                runtime = if (Build.VERSION.SDK_INT >= 33) runCatching {
+                    android.graphics.RuntimeShader(AGSL).apply { setInputShader("img", bmpShader!!) }
+                }.getOrNull() else null
+            }
+            val bs = bmpShader ?: return false
+            // בהיר או כהה מאחור (לפי הממוצע באזור של הגלולה)
+            val key = "${b.generationId}:${ox.toInt() / 8}:${oy.toInt() / 8}:${rect.width().toInt() / 8}:${rect.height().toInt() / 8}"
+            if (key != lumKey) { lumKey = key; light = luminance(b, ox, oy, rect.width(), rect.height()) > 0.6f }
+
+            val rt = runtime
+            if (Build.VERSION.SDK_INT >= 33 && rt is android.graphics.RuntimeShader) {
+                rt.setFloatUniform("size", rect.width(), rect.height())
+                rt.setFloatUniform("origin", ox, oy)
+                rt.setFloatUniform("radius", r.coerceAtMost(rect.height() / 2f))
+                rt.setFloatUniform("zoom", ZOOM)
+                rt.setFloatUniform("strength", 30 * d)
+                rt.setFloatUniform("ds", DS.toFloat())
+                m.reset(); m.setTranslate(rect.left, rect.top)
+                rt.setLocalMatrix(m)
+                paint.shader = rt
+            } else {
+                // אנדרואיד 11-12: רק הגדלה, בלי עיקום בקצוות
+                val cx = rect.width() / 2f; val cy = rect.height() / 2f
+                m.reset()
+                m.setScale(DS * ZOOM, DS * ZOOM)
+                m.postTranslate(rect.left + cx - (ox + cx) * ZOOM, rect.top + cy - (oy + cy) * ZOOM)
+                bs.setLocalMatrix(m)
+                paint.shader = bs
+            }
+            clip.reset()
+            clip.addRoundRect(rect, r, r, Path.Direction.CW)
+            c.save()
+            c.clipPath(clip)
+            c.drawRect(rect, paint)
+            // גוון: על רקע בהיר מעושן (כתב לבן קריא), על כהה כמעט שקוף
+            tint.color = if (light) Color.argb(120, 28, 30, 38) else Color.argb(26, 255, 255, 255)
+            c.drawRect(rect, tint)
+            c.restore()
+            return true
+        }
+
+        private fun luminance(b: Bitmap, ox: Float, oy: Float, w: Float, h: Float): Float {
+            val x0 = (ox / DS).toInt().coerceIn(0, b.width - 1)
+            val y0 = (oy / DS).toInt().coerceIn(0, b.height - 1)
+            val x1 = ((ox + w) / DS).toInt().coerceIn(x0 + 1, b.width)
+            val y1 = ((oy + h) / DS).toInt().coerceIn(y0 + 1, b.height)
+            var sum = 0f; var n = 0
+            var y = y0
+            while (y < y1) {
+                var x = x0
+                while (x < x1) {
+                    val p = b.getPixel(x, y)
+                    sum += (0.299f * Color.red(p) + 0.587f * Color.green(p) + 0.114f * Color.blue(p)) / 255f
+                    n++
+                    x += 2
+                }
+                y += 2
+            }
+            return if (n == 0) 0f else sum / n
+        }
+    }
+}

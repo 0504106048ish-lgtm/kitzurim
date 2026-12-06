@@ -2038,6 +2038,8 @@ object LivePill {
         }.getOrDefault(false)
         val instant = instantNext || quiet
         main.removeCallbacks(autoClose)
+        // זכוכית-עדשה: מצלמים את מה שמאחור לפני שהגלולה מופיעה (כשכבר יש גלולה: נשארים עם התמונה הקודמת)
+        if (NotchPrefs.pillFrame(s)) Lens.capture(s, pillOnScreen = window != null) { bg?.invalidate() }
         // נמתחת מהגלולה שעל המסך: זוכרים את הגודל שלה, והיא נשארת עד שהחדשה מופיעה (בלי הבהוב)
         val from = if (growNext && !instant) bg?.let { if (it.width > 0) it.width to it.height else null } else null
         growNext = false
@@ -2400,6 +2402,30 @@ object LivePill {
                 b.layoutParams = lp
             }
             start()
+        }
+        // ג'לי: כשהזכוכית סיימה להיפתח היא נמעכת ונמתחת קצת, ונרגעת (רק הרקע, הכתב נשאר יציב)
+        if (!instant && !quiet && !spring && NotchPrefs.pillFrame(s)) {
+            val openMs = if (fast) 360L else if (expanded) 520L else 420L
+            ValueAnimator.ofFloat(0f, 1f).apply {
+                startDelay = dropMs + openMs - 60
+                duration = 620
+                interpolator = LinearInterpolator()
+                addUpdateListener {
+                    if (bg !== b) { cancel(); return@addUpdateListener }
+                    val f = it.animatedValue as Float
+                    // גל שנחלש: לרוחב ולגובה בכיוונים הפוכים, כמו ג'לי
+                    val w = kotlin.math.sin(f * 3f * Math.PI.toFloat()) * (1f - f) * (1f - f)
+                    b.pivotX = b.width / 2f; b.pivotY = b.height / 2f
+                    b.scaleX = 1f + 0.07f * w
+                    b.scaleY = 1f - 0.12f * w
+                }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        if (bg === b) { b.scaleX = 1f; b.scaleY = 1f }
+                    }
+                })
+                start()
+            }
         }
         val dl = if (instant) 0L else 1L
         val textDelay = if (from != null) 120L else 220L
@@ -3222,7 +3248,20 @@ class GlassDrawable(private val d: Float) : GradientDrawable() {
         )
     }
 
+    // זכוכית-עדשה: מה שמאחור, מוגדל ומעוקם (כשיש צילום של המסך). אחרת: הזכוכית הכהה הרגילה
+    private val lens = Lens.Painter(d)
+    private val full = android.graphics.RectF()
+    private var glassOn = false
+
     override fun draw(c: android.graphics.Canvas) {
+        if (!plain) {
+            full.set(bounds)
+            val on = runCatching { lens.draw(c, callback as? android.view.View, full, cornerRadius.coerceAtMost(full.height() / 2f)) }.getOrDefault(false)
+            if (on != glassOn) {
+                glassOn = on
+                colors = if (on) intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT) else intArrayOf(TOP, BOTTOM)
+            }
+        }
         super.draw(c)
         if (plain) return
         val inset = 1.6f * d
