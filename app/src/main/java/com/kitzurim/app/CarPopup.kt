@@ -171,30 +171,15 @@ object CarPopup {
         sp(c).edit().putString("last", "$t  $s").apply()
     }
 
-    /** מצב מלא, בשביל השורה במסך: אישור, רכב, ומה מצב כל ערוץ של וואטסאפ עכשיו */
+    /** מצב קצר, בשביל השורה במסך: אישור, רכב, ו"נא לא להפריע" (בלי רשימת כל הערוצים) */
     fun status(c: Context): String {
         val l = listener
         val lines = mutableListOf<String>()
-        lines += (if (approved(c)) "✅" else "❌") + " אישור חד-פעמי"
-        lines += (if (CarMirror.connected(c)) "✅ מחובר לרכב" else "⚪ לא מחובר לרכב עכשיו")
+        if (!approved(c)) lines += "❌ חסר אישור חד-פעמי"
         if (l == null) lines += "❌ גישה להתראות לא פעילה"
-        else packages(c).forEach { pkg ->
-            val chans = runCatching { l.getNotificationChannels(pkg, android.os.Process.myUserHandle()) }
-            chans.onFailure { lines += "❌ אין גישה לערוצים: ${it.javaClass.simpleName}" }
-            chans.getOrNull()?.filter { mine(c, pkg, it.id) }?.forEach { ch ->
-                val imp = when (ch.importance) {
-                    NotificationManager.IMPORTANCE_HIGH, NotificationManager.IMPORTANCE_MAX -> "קופץ"
-                    NotificationManager.IMPORTANCE_DEFAULT -> "בלי קפיצה"
-                    NotificationManager.IMPORTANCE_LOW, NotificationManager.IMPORTANCE_MIN -> "שקט"
-                    NotificationManager.IMPORTANCE_NONE -> "חסום"
-                    else -> ch.importance.toString()
-                }
-                lines += "• ${ch.name ?: ch.id}: $imp"
-            }
-        }
-        sp(c).getString("last", null)?.let { lines += "פעם אחרונה: $it" }
+        lines += (if (CarMirror.connected(c)) "🚗 מחובר לרכב עכשיו: ההודעות קופצות ברכב" else "⚪ לא מחובר לרכב עכשיו")
         val filter = l?.let { runCatching { it.currentInterruptionFilter }.getOrNull() }
-        if (filter != null && filter > NotificationListenerService.INTERRUPTION_FILTER_ALL) lines += "❌ 'נא לא להפריע' דלוק עכשיו"
+        if (filter != null && filter > NotificationListenerService.INTERRUPTION_FILTER_ALL) lines += "❌ 'נא לא להפריע' דלוק עכשיו: הודעות לא יקפצו"
         return lines.joinToString("\n")
     }
 

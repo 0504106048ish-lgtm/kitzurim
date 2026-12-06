@@ -945,7 +945,7 @@ fun HomeScreen(resumes: Int) {
                         color = scheme.onSurfaceVariant,
                     )
                     // ברכב וואטסאפ קופצת, ובטלפון לא: קיצורים מדליקה את החלון הקופץ שלה רק כשמחוברים לרכב
-                    SwitchLine("🔔 ברכב ההודעות של וואטסאפ קופצות (בטלפון נשאר רק הגלולה: כשמתנתקים מהרכב הכול חוזר כמו שהיה)", CarPopup.on(ctx), demo = { LivePill.explain("🔔", "מחוברים לרכב: הודעת וואטסאפ קופצת במסך הרכב. בטלפון: רק הגלולה") }) {
+                    SwitchLine("🔔 ברכב ההודעות קופצות במסך הרכב", CarPopup.on(ctx), demo = { LivePill.explain("🔔", "מחוברים לרכב: הודעת וואטסאפ קופצת במסך הרכב. בטלפון: רק הגלולה") }) {
                         CarPopup.setOn(ctx, it); refresh++
                     }
                     if (CarPopup.on(ctx) && !CarPopup.approved(ctx)) {
