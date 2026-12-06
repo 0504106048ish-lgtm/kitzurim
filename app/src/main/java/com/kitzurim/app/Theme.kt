@@ -18,6 +18,9 @@ object Neon {
     val GreenSoft = Color(0xFF7EF0C0)
     val Text = Color(0xFFE8EDF5)
     val Muted = Color(0xFF8B95A7)
+    /** חלון קופץ: בהיר יותר מהמסך שמאחוריו, עם מסגרת, כדי שיהיה ברור שהוא צף מעליו */
+    val Popup = Color(0xFF1D2433)
+    val PopupEdge = Color(0xFF34405A)
 }
 
 private val NeonScheme = darkColorScheme(
