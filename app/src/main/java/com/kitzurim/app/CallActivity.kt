@@ -694,23 +694,40 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                 Spacer(Modifier.height(16.dp))
             }
             Spacer(Modifier.height(if (v.ringing) 30.dp else 0.dp))
-            // המקלדת פתוחה: התמונה מתכווצת ונעלמת בעדינות, והשם קטן, כדי לפנות מקום למקלדת
-            androidx.compose.animation.AnimatedVisibility(
-                visible = !keypad || v.ringing,
-                enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.expandVertically(tween(320)),
-                exit = androidx.compose.animation.fadeOut(tween(180)) + androidx.compose.animation.shrinkVertically(tween(300)),
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(v.name, v.photo, if (v.ringing) 118 else 104, breathing = v.ringing, acc = acc)
-                    Spacer(Modifier.height(if (v.ringing) 30.dp else 22.dp))
+            val nameSize by androidx.compose.animation.core.animateFloatAsState(if (keypad && !v.ringing) 24f else if (v.ringing) 32f else 28f, tween(300), label = "name")
+            // המספר עם קווים (054-840-0474)
+            val shownNumber = v.number?.let { fmtPhone(it) }
+            @Composable
+            fun Details(align: TextAlign) {
+                if (v.number != null && v.number != v.name) {
+                    Text(shownNumber ?: v.number, color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, textAlign = align, modifier = Modifier.padding(top = 4.dp))
+                    if (v.spam) Text("⚠️ ספאם לפי ${v.idSource}", color = Color(0xFFFF6B6B), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = align, modifier = Modifier.padding(top = 2.dp))
+                    else if (v.fromTruecaller) Text("זוהה ע״י ${v.idSource}", color = Color(0xFF64B5F6), fontSize = 12.sp, textAlign = align, modifier = Modifier.padding(top = 2.dp))
                 }
             }
-            val nameSize by androidx.compose.animation.core.animateFloatAsState(if (keypad && !v.ringing) 24f else 32f, tween(300), label = "name")
-            Text(v.name, color = Color.White, fontSize = nameSize.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2)
-            if (v.number != null && v.number != v.name) {
-                Text(v.number, color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
-                if (v.spam) Text("⚠️ ספאם לפי ${v.idSource}", color = Color(0xFFFF6B6B), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 2.dp))
-                else if (v.fromTruecaller) Text("זוהה ע״י ${v.idSource}", color = Color(0xFF64B5F6), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+            if (v.ringing) {
+                // שיחה נכנסת: תמונה גדולה ומתחתיה השם (כמו קודם)
+                Avatar(v.name, v.photo, 118, breathing = true, acc = acc)
+                Spacer(Modifier.height(30.dp))
+                Text(v.name, color = Color.White, fontSize = nameSize.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2)
+                Details(TextAlign.Center)
+            } else {
+                // בשיחה ובחיוג: תמונה קטנה והשם באותה שורה למעלה, כדי שיהיה יותר מקום (המקלדת פתוחה: רק השם)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !keypad,
+                        enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.expandHorizontally(tween(300)),
+                        exit = androidx.compose.animation.fadeOut(tween(180)) + androidx.compose.animation.shrinkHorizontally(tween(280)),
+                    ) {
+                        // (לתמונה יש כבר שוליים מסביב, אז בלי רווח נוסף)
+                        Avatar(v.name, v.photo, 58, breathing = false, acc = acc)
+                    }
+                    Column(Modifier.weight(1f, fill = false)) {
+                        Text(v.name, color = Color.White, fontSize = nameSize.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, lineHeight = (nameSize + 4).sp)
+                        Details(TextAlign.Start)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
             }
             // "על מה דיברנו": ההודעה האחרונה שלו בוואטסאפ (לא כשהמקלדת פתוחה)
             if (v.lastMsg != null && (v.ringing || !keypad)) {
