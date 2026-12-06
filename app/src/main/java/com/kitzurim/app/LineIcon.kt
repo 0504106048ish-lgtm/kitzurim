@@ -14,7 +14,12 @@ import android.widget.LinearLayout
  * סמל בקו דק בצבע של הגלולה, שמצייר את עצמו כשהגלולה מופיעה (עם זוהר קטן).
  * במקום האימוג'י, כדי שהגלולה תיראה כמו חתיכה אחת.
  */
-class LineIcon(ctx: Context, kind: String, private val color: Int, sizeDp: Float = 16f) : View(ctx) {
+class LineIcon(ctx: Context, kind: String, private val color: Int, sizeDp: Float = 16f) : View(ctx), LensInk {
+    override fun lensInk(light: Boolean) {
+        line.color = lensInkFor(color, light)
+        glow.color = line.color
+        invalidate()
+    }
     private val d = ctx.resources.displayMetrics.density
     private val px = sizeDp * d
     // הסמלים מצוירים על רשת של 20×20

@@ -154,7 +154,7 @@ object Lens {
         private var bmpShader: BitmapShader? = null
         private var runtime: Any? = null
         private var lumKey = ""
-        /** הרקע מאחור בהיר: גוון כהה יותר, כדי שהכתב הלבן יהיה קריא */
+        /** הרקע מאחור בהיר: זכוכית בהירה וכתב כהה */
         var light = false
             private set
 
@@ -203,8 +203,9 @@ object Lens {
             c.save()
             c.clipPath(clip)
             c.drawRect(rect, paint)
-            // גוון: על רקע בהיר מעושן (כתב לבן קריא), על כהה כמעט שקוף
-            tint.color = if (light) Color.argb(120, 28, 30, 38) else Color.argb(26, 255, 255, 255)
+            // גוון
+            // כמו באייפון: על רקע בהיר זכוכית בהירה (והכתב נהיה כהה), על כהה כמעט שקופה (כתב לבן)
+            tint.color = if (light) Color.argb(97, 225, 227, 232) else Color.argb(26, 255, 255, 255)
             c.drawRect(rect, tint)
             c.restore()
             return true
@@ -230,4 +231,31 @@ object Lens {
             return if (n == 0) 0f else sum / n
         }
     }
+}
+
+/**
+ * כמו באייפון: כשהזכוכית בהירה, הכתב הלבן בגלולה נהיה כהה (ובחזרה כשהיא כהה).
+ * צבעים אחרים (ירוק, כחול וכו') נשארים. הצבע המקורי נשמר על ה-View כדי לחזור אליו
+ */
+internal fun lensRecolor(root: android.view.View, light: Boolean) {
+    val key = R.id.lens_orig_color
+    fun walk(v: android.view.View) {
+        if (v is android.widget.TextView) {
+            val orig = (v.getTag(key) as? Int) ?: v.currentTextColor.also { v.setTag(key, it) }
+            val want = lensInkFor(orig, light)
+            if (v.currentTextColor != want) v.setTextColor(want)
+        }
+        if (v is LensInk) v.lensInk(light)
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+    }
+    walk(root)
+}
+
+/** View שמצייר כתב או קו בעצמו, ויודע להתחלף לכהה על זכוכית בהירה */
+internal interface LensInk { fun lensInk(light: Boolean) }
+
+/** לבן (או כמעט) על זכוכית בהירה: כהה. כל צבע אחר נשאר */
+internal fun lensInkFor(orig: Int, light: Boolean): Int {
+    val lum = (0.299f * Color.red(orig) + 0.587f * Color.green(orig) + 0.114f * Color.blue(orig)) / 255f
+    return if (light && lum > 0.72f) Color.argb(Color.alpha(orig), 18, 20, 26) else orig
 }
