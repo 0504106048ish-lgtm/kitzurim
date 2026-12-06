@@ -1099,13 +1099,22 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
             val pasted = clip.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
             if (pasted.isNotEmpty()) { setNumber(pasted); openPad(); buzz() } else Actions.toast(ctx, "אין מספר להדביק")
         }
+        // לחיצה ארוכה על המספר: תפריט קטן עם "העתק" ו"הדבק"
+        var numMenu by remember { mutableStateOf(false) }
+        fun copyNumber() {
+            runCatching {
+                ctx.getSystemService(android.content.ClipboardManager::class.java)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("מספר טלפון", number))
+            }
+            Actions.toast(ctx, "המספר הועתק")
+        }
         Row(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
-            // הקשה ליד המספר (לא על ספרה): הסמן חוזר לסוף. לחיצה ארוכה: הדבקה
+            // הקשה ליד המספר (לא על ספרה): הסמן חוזר לסוף. לחיצה ארוכה: תפריט העתק / הדבק
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp).combinedClickable(
                 onClick = { cursor = -1; openPad() },
-                onLongClick = { paste() },
+                onLongClick = { numMenu = true; buzz() },
             ),
         ) {
             // המספר נכתב משמאל לימין
@@ -1135,7 +1144,7 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                                         openPad()
                                         buzz()
                                     },
-                                    onLongPress = { paste() },
+                                    onLongPress = { numMenu = true; buzz() },
                                 )
                             },
                         )
@@ -1151,6 +1160,16 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                     }
                     if (caretAt >= number.length) caret()
                 }
+            }
+            androidx.compose.material3.DropdownMenu(expanded = numMenu, onDismissRequest = { numMenu = false }) {
+                if (number.isNotEmpty()) androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("📋 העתק את המספר") },
+                    onClick = { numMenu = false; copyNumber() },
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("📥 הדבק מספר") },
+                    onClick = { numMenu = false; paste() },
+                )
             }
         }
         // מזהים את המספר כבר תוך כדי הקלדה: איש קשר, ואם לא שמור, השם מ-Truecaller, מוואטסאפ או מהשיחות האחרונות
