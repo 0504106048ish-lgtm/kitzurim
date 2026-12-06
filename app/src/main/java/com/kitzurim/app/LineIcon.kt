@@ -15,7 +15,7 @@ import android.widget.LinearLayout
  * במקום האימוג'י, כדי שהגלולה תיראה כמו חתיכה אחת.
  */
 class LineIcon(ctx: Context, kind: String, private val color: Int, sizeDp: Float = 16f) : View(ctx), LensInk {
-    override fun lensInk(light: Boolean) {
+    override fun lensInk(light: Boolean, glass: Boolean) {
         line.color = lensInkFor(color, light)
         glow.color = line.color
         invalidate()

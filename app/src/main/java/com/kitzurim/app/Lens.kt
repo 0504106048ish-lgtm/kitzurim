@@ -182,8 +182,8 @@ object Lens {
 
             // גלולה קטנה: הגדלה ועיקום מורגשים. כרטיס גדול (הנגן): כמעט בלי הגדלה, ורק פס דק בקצה מתעקם,
             // אחרת כל מה שמאחור נהיה כתם ענק
-            val small = rect.height() <= 48 * d
-            val zoom = if (small) ZOOM else 1.06f
+            // כמו באייפון: האמצע בגודל אמיתי (בלי הגדלה), רק הקצוות מתעקמים
+            val zoom = 1f
             val bevel = min(rect.height() / 2f, 14 * d)
             val strength = min(bevel * 0.7f, 12 * d)
             val rt = runtime
@@ -213,8 +213,8 @@ object Lens {
             c.clipPath(clip)
             c.drawRect(rect, paint)
             // גוון
-            // כמו באייפון: על רקע בהיר זכוכית בהירה (והכתב נהיה כהה), על כהה כמעט שקופה (כתב לבן)
-            tint.color = if (light) Color.argb(97, 225, 227, 232) else Color.argb(26, 255, 255, 255)
+            // כמו באייפון: על רקע בהיר זכוכית בהירה (והכתב נהיה כהה), על כהה מעושנת (כתב לבן)
+            tint.color = if (light) Color.argb(97, 225, 227, 232) else Color.argb(80, 34, 36, 42)
             c.drawRect(rect, tint)
             c.restore()
             return true
@@ -246,18 +246,18 @@ object Lens {
  * כמו באייפון: כשהזכוכית בהירה, הכתב הלבן בגלולה נהיה כהה (ובחזרה כשהיא כהה).
  * צבעים אחרים (ירוק, כחול וכו') נשארים. הצבע המקורי נשמר על ה-View כדי לחזור אליו
  */
-internal fun lensRecolor(root: android.view.View, light: Boolean) {
+internal fun lensRecolor(root: android.view.View, light: Boolean, glass: Boolean = light) {
     val key = R.id.lens_orig_color
     fun walk(v: android.view.View) {
         if (v is android.widget.TextView) {
             val orig = (v.getTag(key) as? Int) ?: v.currentTextColor.also { v.setTag(key, it) }
             val want = lensInkFor(orig, light)
             if (v.currentTextColor != want) v.setTextColor(want)
-            // הצל השחור מתחת לכתב (שעוזר ללבן) מטשטש כתב כהה: על זכוכית בהירה בלי צל, כדי שיהיה חד
+            // על הזכוכית (כמו באייפון) בלי הצל השחור מתחת לכתב, כדי שיהיה חד
             @Suppress("UNCHECKED_CAST")
             val sh = (v.getTag(R.id.lens_orig_shadow) as? Array<Any>)
                 ?: arrayOf<Any>(v.shadowRadius, v.shadowDx, v.shadowDy, v.shadowColor).also { v.setTag(R.id.lens_orig_shadow, it) }
-            val wantR = if (light) 0f else sh[0] as Float
+            val wantR = if (glass) 0f else sh[0] as Float
             if (v.shadowRadius != wantR) v.setShadowLayer(wantR, sh[1] as Float, sh[2] as Float, sh[3] as Int)
             // צבעים בתוך הטקסט (שם בלבן, הודעה באפור): גם הם
             val t = v.text
@@ -266,14 +266,14 @@ internal fun lensRecolor(root: android.view.View, light: Boolean) {
                 if (lensSpans(sb, light)) { if (sb !== t) v.text = sb else v.invalidate() }
             }
         }
-        if (v is LensInk) v.lensInk(light)
+        if (v is LensInk) v.lensInk(light, glass)
         if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
     }
     walk(root)
 }
 
 /** View שמצייר כתב או קו בעצמו, ויודע להתחלף לכהה על זכוכית בהירה */
-internal interface LensInk { fun lensInk(light: Boolean) }
+internal interface LensInk { fun lensInk(light: Boolean, glass: Boolean) }
 
 /** לבן (או כמעט) על זכוכית בהירה: כהה. כל צבע אחר נשאר */
 internal fun lensInkFor(orig: Int, light: Boolean): Int {

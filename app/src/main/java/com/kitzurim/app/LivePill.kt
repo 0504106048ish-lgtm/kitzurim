@@ -3027,10 +3027,10 @@ class SwipeUpFrame(ctx: Context, private val onSwipeUp: () -> Unit) : FrameLayou
 @SuppressLint("ViewConstructor")
 class MarqueeText(ctx: Context, raw: CharSequence, sp: Float, color: Int) : View(ctx), LensInk {
     private val baseInk = color
-    override fun lensInk(light: Boolean) {
+    override fun lensInk(light: Boolean, glass: Boolean) {
         paint.color = lensInkFor(baseInk, light)
         (text as? android.text.Spannable)?.let { lensSpans(it, light) }
-        paint.setShadowLayer(if (light) 0f else 1.5f * d, 0f, 0.5f * d, Color.argb(150, 0, 0, 0))
+        paint.setShadowLayer(if (glass) 0f else 1.5f * d, 0f, 0.5f * d, Color.argb(150, 0, 0, 0))
         invalidate()
     }
     // תמיד שורה אחת: כל ירידת שורה (גם בשיר, בניווט או בהודעה) הופכת לנקודה, אף פעם לא שתי שורות זו על זו
@@ -3213,8 +3213,15 @@ class GlassDrawable(private val d: Float) : GradientDrawable() {
     /** בלי מסגרת: שחור לגמרי, בלי צבע, ברק או קו אור (לפי ההגדרה "מסגרת לגלולה") */
     private val plain = NotchOverlay.service?.let { !NotchPrefs.pillFrame(it) } == true
 
+    private var strokeW = 0
+    private var strokeC = 0
     override fun setStroke(width: Int, color: Int) {
-        if (plain) super.setStroke(0, Color.TRANSPARENT) else super.setStroke(width, color)
+        strokeW = width; strokeC = color
+        applyStroke()
+    }
+    // זכוכית (כמו באייפון): בלי המסגרת הצבעונית, רק קו אור לבן מסביב
+    private fun applyStroke() {
+        if (plain || glassOn) super.setStroke(0, Color.TRANSPARENT) else super.setStroke(strokeW, strokeC)
     }
 
     companion object {
@@ -3231,6 +3238,11 @@ class GlassDrawable(private val d: Float) : GradientDrawable() {
         strokeWidth = 0.8f * d
     }
     private val rect = android.graphics.RectF()
+    private val rim = android.graphics.RectF()
+    private val rimPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 1.1f * d
+    }
     private val glowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     private val clip = android.graphics.Path()
 
@@ -3246,6 +3258,11 @@ class GlassDrawable(private val d: Float) : GradientDrawable() {
     override fun onBoundsChange(r: android.graphics.Rect) {
         super.onBoundsChange(r)
         val h = r.height().toFloat().coerceAtLeast(1f)
+        rimPaint.shader = android.graphics.LinearGradient(
+            0f, r.top.toFloat(), 0f, r.bottom.toFloat(),
+            intArrayOf(Color.argb(215, 255, 255, 255), Color.argb(45, 255, 255, 255), Color.argb(140, 255, 255, 255)),
+            floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP,
+        )
         // ברק: לבן שקוף למעלה שנעלם עד האמצע
         shine.shader = android.graphics.LinearGradient(
             0f, r.top.toFloat(), 0f, r.top + h * 0.55f,
@@ -3263,6 +3280,7 @@ class GlassDrawable(private val d: Float) : GradientDrawable() {
     private val full = android.graphics.RectF()
     private var glassOn = false
     private var inkLight = false
+    private var inkGlass = false
     private var inkAt = 0L
 
     override fun draw(c: android.graphics.Canvas) {
@@ -3272,15 +3290,17 @@ class GlassDrawable(private val d: Float) : GradientDrawable() {
             if (on != glassOn) {
                 glassOn = on
                 colors = if (on) intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT) else intArrayOf(SEE_TOP, SEE_BOTTOM)
+                applyStroke()
             }
             // זכוכית בהירה: הכתב הלבן בגלולה נהיה כהה (כמו באייפון), ובחזרה
             val lightNow = on && lens.light
             // (גם כל חצי שנייה, לכתב שנוסף לגלולה אחר כך, כמו זמן שיחה)
             val now = android.os.SystemClock.uptimeMillis()
-            if (lightNow != inkLight || (lightNow && now - inkAt > 500)) {
+            if (lightNow != inkLight || on != inkGlass || (on && now - inkAt > 500)) {
                 inkLight = lightNow
+                inkGlass = on
                 inkAt = now
-                (callback as? android.view.View)?.let { v -> v.post { lensRecolor(v.rootView, lightNow) } }
+                (callback as? android.view.View)?.let { v -> v.post { lensRecolor(v.rootView, lightNow, on) } }
             }
         }
         super.draw(c)
@@ -3307,6 +3327,13 @@ class GlassDrawable(private val d: Float) : GradientDrawable() {
             blob(rect.left, rect.bottom, rect.width() * 0.7f, if (glowB != 0) glowB else glowA)
             c.restore()
         }
+        if (glassOn) {
+            // קו אור מסביב, חזק למעלה ולמטה (כמו זכוכית עבה באייפון)
+            rim.set(bounds.left + 0.6f * d, bounds.top + 0.6f * d, bounds.right - 0.6f * d, bounds.bottom - 0.6f * d)
+            val rr = (cornerRadius - 0.6f * d).coerceAtLeast(0f).coerceAtMost(rim.height() / 2f)
+            c.drawRoundRect(rim, rr, rr, rimPaint)
+            return
+        }
         c.drawRoundRect(rect, r, r, shine)
         c.drawRoundRect(rect, r, r, edge)
     }
@@ -3320,7 +3347,7 @@ class GlassDrawable(private val d: Float) : GradientDrawable() {
 class WaveBar(ctx: Context, private val onSeek: (Float) -> Unit, private val onDrag: (Boolean) -> Unit) : View(ctx), LensInk {
     // על זכוכית בהירה: פסים כהים
     private var ink = Color.WHITE
-    override fun lensInk(light: Boolean) {
+    override fun lensInk(light: Boolean, glass: Boolean) {
         val want = if (light) Color.rgb(18, 20, 26) else Color.WHITE
         if (want != ink) { ink = want; invalidate() }
     }
