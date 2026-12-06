@@ -61,7 +61,8 @@ class ReplyListener : NotificationListenerService() {
     )
 
 
-    private fun lightFor(sbn: StatusBarNotification) {
+    /** update = עדכון של התראה שכבר הייתה (לא חדשה) */
+    private fun lightFor(sbn: StatusBarNotification, update: Boolean) {
         val n = sbn.notification
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
 
@@ -224,43 +225,38 @@ class ReplyListener : NotificationListenerService() {
         }
         val pillTitle = if (isGroup) style?.conversationTitle?.toString()?.takeIf { it.isNotBlank() } ?: sender else sender
         val m = LastMsg(sender, text, color, n.contentIntent, reply, read, sbn.key, photo, thumb, sbn.packageName)
-        // אף פעם לא מעבירים עותק לרכב: כל אפליקציה מגיעה לרכב לבד, והעותק הופיע פעמיים גם ברכב וגם בטלפון.
-        // מורידים עותקים שנשארו מגרסאות קודמות
-        CarMirror.clearAll(this)
-        // בדיקה: מה בדיוק ההודעה הזאת מבקשת מהטלפון (קופצת? בשקט? חסומה ב"נא לא להפריע"?)
-        if (WaBlock.isWhatsApp(sbn.packageName)) runCatching { CarPopup.inspect(this, sbn) }
-        // כל אפליקציה שמגיעה לגלולה: ברכב ההודעות שלה קופצות, ובטלפון רק הגלולה (בלי החלון הקופץ שלה)
-        // האם ההודעה הזאת עצמה קפצה (לפי איך שהיא באמת פורסמה, לפני שמשנים משהו בערוץ)
-        val popped = runCatching { CarPopup.popsNow(this, sbn) }.getOrDefault(false)
+        // הכלל: כל הודעה מופיעה בטלפון פעם אחת בלבד.
+        // לא ברכב: החלון הקופץ של האפליקציה כבוי, ובטלפון רק הגלולה.
+        // ברכב: החלון הקופץ של האפליקציה דלוק (בלי זה הרכב לא מקפיץ אותה), אז אם הוא באמת קפץ בטלפון, בלי גלולה
+        val popped = runCatching { CarPopup.popsNow(this, sbn, update) }.getOrDefault(false)
         runCatching { CarPopup.seen(this, sbn.packageName, n.channelId) }
         NotchOverlay.notificationPosted(sbn.key, color, m)
-        // מחוברים לרכב: ההודעה קופצת ברכב ובטלפון כבר קופץ החלון של האפליקציה עצמה, אז בלי הגלולה (אחרת פעמיים)
         if (popped) return
         LivePill.showMessage(pillTitle, pillText, color, n.contentIntent, msg = m, burst = count > 1)
         // המסך כבוי: "תמיד מופעל" של קיצורים מדליק לרגע מסך שחור ומראה את ההודעה בגלולה
         Aod.message(this) { LivePill.showMessage(pillTitle, pillText, color, n.contentIntent, msg = m) }
     }
 
-    /** הרכב התחבר/התנתק, או שפתחו את הטלפון: מורידים מהטלפון את העותקים של הרכב שכבר לא צריך */
+    /** הרכב התחבר או התנתק: החלון הקופץ של האפליקציות דלוק רק ברכב */
     private val carWatch = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            // התנתקו מהרכב: כל העותקים יורדים מיד. פתחו את הטלפון ביד: ההודעות המקוריות כבר מולך, אז העותקים יורדים
-            if (i.action == Intent.ACTION_USER_PRESENT || !CarMirror.connected(c)) CarMirror.clearAll(c)
-            // החלון הקופץ של וואטסאפ: דלוק רק כשמחוברים לרכב
             CarPopup.sync(this@ReplyListener)
         }
     }
     private var carWatching = false
 
+    /** ההתראות שכבר פורסמו (כדי לדעת אם התראה היא חדשה או עדכון של אחת שכבר הייתה) */
+    private val posted = HashSet<String>()
+
     override fun onListenerConnected() {
         super.onListenerConnected()
-        if (!CarMirror.connected(this)) CarMirror.clearAll(this)
+        CarMirror.cleanupOld(this)
+        runCatching { activeNotifications?.forEach { posted.add(it.key) } }
         CarPopup.listener = this
         CarPopup.sync(this)
         if (!carWatching) runCatching {
             val f = android.content.IntentFilter().apply {
                 addAction("androidx.car.app.connection.action.CAR_CONNECTION_UPDATED")
-                addAction(Intent.ACTION_USER_PRESENT)
             }
             androidx.core.content.ContextCompat.registerReceiver(this, carWatch, f, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
             carWatching = true
@@ -310,7 +306,7 @@ class ReplyListener : NotificationListenerService() {
         WaBlock.ended(this, sbn.key)
         // נקרא או נמחק: הספירה של ההודעות ברצף מתחילה מחדש
         burst.remove(sbn.key)
-        CarMirror.removed(this, sbn.key)
+        posted.remove(sbn.key)
         NotchOverlay.notificationRemoved(sbn.key)
         LivePill.callNotificationRemoved(sbn.key)
         LivePill.notificationGone(sbn.key)
@@ -322,7 +318,7 @@ class ReplyListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        lightFor(sbn)
+        lightFor(sbn, update = !posted.add(sbn.key))
         runCatching { CallerId.onNotification(this, sbn) }
         runCatching { LastChat.record(this, sbn) }
         runCatching { WaPhotos.record(this, sbn) }

@@ -15,6 +15,8 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -260,10 +262,12 @@ class DialActivity : ComponentActivity() {
         if (ui && DialTheme.light(this) != dialLight) { recreate(); return }
         reload++
         FavoritesWidget.refresh(this)
+        // פתחת את החייגן: המספר של השיחות שלא נענו יורד מהסמל
+        MissedCalls.seen(this)
     }
 
     private fun askPermissions() {
-        val need = listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG, Manifest.permission.CALL_PHONE)
+        val need = listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG, Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
             .filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (need.isNotEmpty()) requestPermissions(need.toTypedArray(), 8)
     }
@@ -902,6 +906,33 @@ private fun smartSearch(digits: String, contacts: List<PhoneEntry>, limit: Int =
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/**
+ * איפה לשים קווים במספר (רק לתצוגה): אחרי אילו ספרות. 050-123-4567, 03-123-4567, 1-800-123-456, +972-50-123-4567.
+ * מספר עם * או #, או מספר מחו"ל: בלי קווים
+ */
+private fun dialDashes(n: String): Set<Int> {
+    if (n.any { it == '*' || it == '#' }) return emptySet()
+    val groups = when {
+        n.startsWith("+972") -> {
+            val rest = n.drop(4)
+            listOf(4, if (rest.startsWith("5") || rest.startsWith("7")) 2 else 1, 3, 4)
+        }
+        n.startsWith("+") -> return emptySet()
+        n.startsWith("05") || n.startsWith("07") -> listOf(3, 3, 4)
+        n.startsWith("1800") || n.startsWith("1700") || n.startsWith("1599") || n.startsWith("1801") -> listOf(1, 3, 3, 3)
+        n.startsWith("0") -> listOf(2, 3, 4)
+        else -> return emptySet()
+    }
+    val out = HashSet<Int>()
+    var end = 0
+    for (g in groups.dropLast(1)) {
+        end += g
+        // קו רק אם יש עוד ספרות אחריו
+        if (end < n.length) out.add(end - 1)
+    }
+    return out
+}
+
 @Composable
 private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<PhoneEntry>, onCall: (String) -> Unit) {
     val ctx = LocalContext.current
@@ -909,6 +940,24 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     fun buzz() = haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
     var number by remember { mutableStateOf(start) }
+    // איפה הסמן בתוך המספר (-1 = בסוף). הקשה ליד ספרה מעבירה את הסמן לשם:
+    // מה שמקלידים נכנס שם, ו-⌫ מוחק את הספרה שלפני הסמן
+    var cursor by remember { mutableIntStateOf(-1) }
+    fun at() = if (cursor < 0 || cursor > number.length) number.length else cursor
+    fun type(s: String) {
+        val c = at()
+        val end = c == number.length
+        number = number.substring(0, c) + s + number.substring(c)
+        cursor = if (end) -1 else c + s.length
+    }
+    fun erase() {
+        val c = at()
+        if (c == 0) return
+        val end = c == number.length
+        number = number.removeRange(c - 1, c)
+        cursor = if (end) -1 else c - 1
+    }
+    fun setNumber(s: String) { number = s; cursor = -1 }
     // המקשים פתוחים. גוררים את התוצאות: המקשים יורדים, ויש מקום לגלול בכל התוצאות
     // כמה המקשים פתוחים: 1 = פתוחים, 0 = מקופלים. הגלילה מקפלת אותם יחד עם האצבע (בלי קפיצה),
     // וכשעוזבים הם נסגרים עד הסוף בתנועה רכה
@@ -983,7 +1032,7 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                     Modifier
                         .fillMaxWidth()
                         .clickable {
-                            number = e.number.filter { c -> c.isDigit() || c == '+' || c == '*' || c == '#' }
+                            setNumber(e.number.filter { c -> c.isDigit() || c == '+' || c == '*' || c == '#' })
                             openNum = if (isOpen) null else e.number
 
                             // המקשים נשארים פתוחים (הפעולות נפתחות ברשימה שמעליהם)
@@ -1021,30 +1070,69 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
             ),
             label = "caret",
         )
-        val numSize = if (number.length > 12) 28.sp else 36.sp
+        // קווים בין חלקי המספר (050-123-4567), רק לתצוגה: המספר עצמו נשאר ספרות בלבד
+        val dashes = remember(number) { dialDashes(number) }
+        val shownLen = number.length + dashes.size
+        val numSize = when { shownLen > 16 -> 24.sp; shownLen > 13 -> 28.sp; else -> 36.sp }
+        val caretH = when { shownLen > 16 -> 28.dp; shownLen > 13 -> 32.dp; else -> 40.dp }
+        fun paste() {
+            val clip = runCatching {
+                ctx.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()
+            }.getOrNull().orEmpty()
+            val pasted = clip.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
+            if (pasted.isNotEmpty()) { setNumber(pasted); openPad(); buzz() } else Actions.toast(ctx, "אין מספר להדביק")
+        }
         Row(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
+            // הקשה ליד המספר (לא על ספרה): הסמן חוזר לסוף. לחיצה ארוכה: הדבקה
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp).combinedClickable(
-                onClick = { openPad() },
-                onLongClick = {
-                    val clip = runCatching {
-                        ctx.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()
-                    }.getOrNull().orEmpty()
-                    val pasted = clip.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
-                    if (pasted.isNotEmpty()) { number = pasted; openPad(); buzz() } else Actions.toast(ctx, "אין מספר להדביק")
-                },
+                onClick = { cursor = -1; openPad() },
+                onLongClick = { paste() },
             ),
         ) {
-            // המספר נכתב משמאל לימין, אז הפס תמיד מימין לספרה האחרונה
+            // המספר נכתב משמאל לימין
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (number.isNotEmpty()) Text(number, color = DFg, fontSize = numSize, maxLines = 1)
-                    Box(
-                        Modifier.padding(start = 2.dp).width(2.5.dp).height(if (number.length > 12) 32.dp else 40.dp)
-                            .graphicsLayer { alpha = blink.value }
-                            .background(Color(0xFF4FB3FF), RoundedCornerShape(2.dp))
-                    )
+                    val caretAt = at()
+                    val caret: @Composable () -> Unit = {
+                        Box(
+                            Modifier.padding(horizontal = 1.dp).width(2.5.dp).height(caretH)
+                                .graphicsLayer { alpha = blink.value }
+                                .background(Color(0xFF4FB3FF), RoundedCornerShape(2.dp))
+                        )
+                    }
+                    for (i in number.indices) {
+                        if (i == caretAt) caret()
+                        // כל ספרה לחוד: הקשה על החצי השמאלי שלה שמה את הסמן לפניה, על הימני אחריה
+                        Text(
+                            number[i].toString(),
+                            color = DFg,
+                            fontSize = numSize,
+                            maxLines = 1,
+                            modifier = Modifier.pointerInput(i, number) {
+                                androidx.compose.foundation.gestures.detectTapGestures(
+                                    onTap = { o ->
+                                        val c = if (o.x < size.width / 2f) i else i + 1
+                                        cursor = if (c >= number.length) -1 else c
+                                        openPad()
+                                        buzz()
+                                    },
+                                    onLongPress = { paste() },
+                                )
+                            },
+                        )
+                        if (i in dashes) Text(
+                            "-",
+                            color = Muted,
+                            fontSize = numSize,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 1.dp).pointerInput(i, number) {
+                                androidx.compose.foundation.gestures.detectTapGestures(onTap = { cursor = i + 1; openPad(); buzz() })
+                            },
+                        )
+                    }
+                    if (caretAt >= number.length) caret()
                 }
             }
         }
@@ -1098,8 +1186,8 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                                             .background(DFg.copy(alpha = 0.07f))
                                             // הקשה: הספרה. לחיצה ארוכה על 0: "+" (מספר מחו"ל)
                                             .combinedClickable(
-                                                onClick = { number += ch; buzz() },
-                                                onLongClick = if (ch == '0') ({ number += '+'; buzz() }) else null,
+                                                onClick = { type(ch.toString()); buzz() },
+                                                onLongClick = if (ch == '0') ({ type("+"); buzz() }) else null,
                                             ),
                                         contentAlignment = Alignment.Center,
                                     ) {
@@ -1142,8 +1230,9 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                             .clip(CircleShape)
                             // הקשה: מוחקת ספרה. לחיצה ארוכה: מוחקת הכול
                             .combinedClickable(
-                                onClick = { number = number.dropLast(1); buzz() },
-                                onLongClick = { number = ""; buzz() },
+                                // הסמן באמצע המספר: מוחק את הספרה שלפניו
+                                onClick = { erase(); buzz() },
+                                onLongClick = { setNumber(""); buzz() },
                             ),
                         contentAlignment = Alignment.Center,
                     ) { Text("⌫", color = Muted, fontSize = 26.sp) }
@@ -1528,6 +1617,32 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                 )
             }
+        }
+    }
+    // גללת רחוק: חץ קטן בפינה שמחזיר לראש הרשימה (בפינה השנייה מכפתור המקלדת)
+    val far by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 6 } }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = far && !selecting,
+        modifier = Modifier.align(Alignment.BottomEnd).padding(22.dp),
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.6f),
+        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.6f),
+    ) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .shadow(6.dp, CircleShape)
+                .clip(CircleShape)
+                .background(DSurf)
+                .border(1.dp, DFg.copy(alpha = 0.12f), CircleShape)
+                .clickable { listScope.launch { listState.animateScrollToItem(0) } },
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.material3.Icon(
+                Icons.Rounded.KeyboardArrowUp,
+                contentDescription = "לראש הרשימה",
+                tint = G,
+                modifier = Modifier.size(30.dp),
+            )
         }
     }
     }

@@ -208,7 +208,6 @@ fun QuickToggles(ctx: Context, onChange: () -> Unit) {
                 runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
             }
         },
-        Q("car", "רכב", NotchPrefs.carMirror(ctx)) { NotchPrefs.setCarMirror(ctx, it) },
         Q("bolt", "טעינה נוזלית", NotchPrefs.chargeFx(ctx)) { NotchPrefs.setChargeFx(ctx, it) },
     )
     Row(

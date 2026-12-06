@@ -1590,34 +1590,6 @@ object LivePill {
         }
     }
 
-    /**
-     * הועתק משהו שלא ידוע מה הוא: לא קוראים את הלוח מעצמנו (זה מעלים את הקיצור של ההדבקה במקלדת של גוגל).
-     * הגלולה רק אומרת "הועתק", והקשה עליה קוראת את הלוח ופותחת שיתוף
-     */
-    fun showCopied() {
-        val s = NotchOverlay.service ?: return
-        if (!demoMode && (!NotchPrefs.pill(s) || !NotchPrefs.pillClip(s))) return
-        if (inCallPill() || kind == "player" || kind == "code") return
-        if (!demoMode && (NotchOverlay.offHere() || NotchOverlay.pillBlocked("clip"))) return
-        val blue = NotchPrefs.tint(s, "shot", Color.rgb(79, 179, 255))
-        show("clip", 200, blue, 2500, onTap = {
-            ClipWatch.readClip(s) { text ->
-                runCatching {
-                    s.startActivity(
-                        android.content.Intent.createChooser(
-                            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                                .putExtra(android.content.Intent.EXTRA_TEXT, text),
-                            "לשתף",
-                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
-                }
-            }
-            Unit
-        }, long = "📋 הועתק", longColor = Color.rgb(225, 230, 238)) { ctx, _, right ->
-            right.addView(LineIcon(ctx, "clip", blue))
-        }
-    }
-
     /** מה אפשר לעשות עם מה שהועתק (או null): שם הכפתור ומה הוא עושה */
     private fun clipAction(ctx: Context, raw: String): Pair<String, () -> Unit>? {
         val t = raw.trim()
@@ -1689,67 +1661,6 @@ object LivePill {
             marginEnd = (4 * d).toInt()
         }
         setOnClickListener { onClick() }
-    }
-
-    /**
-     * צילום מסך: הבזק עדין על כל המסך, ותמונת הצילום עפה בקו ישר אל המצלמה ונבלעת בה.
-     * כשהיא נבלעת, הגלולה "נוטפת" מהחור עם "צילום מסך נשמר"
-     */
-    private fun shotFlight(thumb: Bitmap?, then: () -> Unit) {
-        val s = NotchOverlay.service
-        val wm = NotchOverlay.wm
-        val locked = runCatching { s?.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true }.getOrDefault(false)
-        if (s == null || wm == null || locked) { then(); return }
-        val dm = s.resources.displayMetrics
-        val d = dm.density
-        val c = NotchOverlay.cutout(s)
-        val holeX = c.exactCenterX() + NotchPrefs.offsetX(s) * d
-        val holeY = c.exactCenterY() + NotchPrefs.offsetY(s) * d
-        val sw = dm.widthPixels
-        val sh = dm.heightPixels
-        // משמאל לימין: בטלפון בעברית אנדרואיד מצמיד את התמונה לימין, ואז היא עפה קצת ימינה מהחור
-        val root = FrameLayout(s).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
-        val flash = View(s).apply { setBackgroundColor(Color.WHITE); alpha = 0f }
-        root.addView(flash, FrameLayout.LayoutParams(-1, -1))
-        // התמונה מתחילה כמעט בגודל המסך, באמצע, עם מסגרת לבנה ופינות מעוגלות
-        val w = (sw * 0.86f).toInt()
-        val hh = (sh * 0.86f).toInt()
-        val img = ImageView(s).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            if (thumb != null) setImageBitmap(thumb) else setBackgroundColor(Color.rgb(40, 50, 70))
-            foreground = GradientDrawable().apply {
-                cornerRadius = 22 * d
-                setStroke((3 * d).toInt(), Color.WHITE)
-            }
-            outlineProvider = object : android.view.ViewOutlineProvider() {
-                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, 22 * d)
-            }
-            clipToOutline = true
-            elevation = 12 * d
-        }
-        root.addView(img, FrameLayout.LayoutParams(w, hh, Gravity.TOP or Gravity.LEFT).apply {
-            leftMargin = (sw - w) / 2
-            topMargin = (sh - hh) / 2
-        })
-        val lp = NotchOverlay.params(sw, sh, 0, 0, touchable = false)
-        if (runCatching { wm.addView(root, lp) }.isFailure) { then(); return }
-        flash.animate().alpha(0.75f).setDuration(80).withEndAction {
-            flash.animate().alpha(0f).setDuration(260).start()
-        }.start()
-        // בקו ישר אל מרכז החור: מהמרכז של התמונה אל המצלמה, וקטנה עד שהיא נעלמת בתוכה
-        img.animate()
-            .setStartDelay(160)
-            .setDuration(560)
-            .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
-            .translationX(holeX - sw / 2f)
-            .translationY(holeY - sh / 2f)
-            .scaleX(0.015f)
-            .scaleY(0.015f)
-            .withEndAction {
-                runCatching { wm.removeView(root) }
-                then()
-            }
-            .start()
     }
 
     /** צילום מסך נשמר: תמונה קטנה של הצילום ו"נשמר". הקשה פותחת את הצילום */
@@ -2953,15 +2864,6 @@ object LivePill {
 
     // ---------- רכיבים קטנים ----------
 
-    /** "דני: מה קורה?" עם השם מודגש ולבן, כדי שהשם לא ייחתך ויהיה צמוד למצלמה */
-    private fun senderAndText(sender: String, text: String): CharSequence =
-        android.text.SpannableStringBuilder().apply {
-            append(sender.trim())
-            setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(android.text.style.ForegroundColorSpan(Color.WHITE), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            append(": ")
-            append(text.trim())
-        }
 
     private fun label(ctx: Context, text: CharSequence, sp: Float, color: Int, bold: Boolean = false) = TextView(ctx).apply {
         this.text = text

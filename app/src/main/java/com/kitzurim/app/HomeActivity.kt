@@ -940,7 +940,7 @@ fun HomeScreen(resumes: Int) {
                 if (page == "more") Card {
                     Text("🚗 אנדרואיד אוטו", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "כשהטלפון מחובר לרכב, הודעות מוואטסאפ (וטלגרם, מסנג'ר ואינסטגרם) קופצות במסך הרכב, נקראות בקול, ואפשר לענות בקול. גם כשהחלון הקופץ של וואטסאפ כבוי בטלפון.",
+                        "כשהטלפון מחובר לרכב: כל הודעה קופצת פעם אחת במסך הרכב (ונקראת בקול), ופעם אחת בטלפון.",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
@@ -967,21 +967,7 @@ fun HomeScreen(resumes: Int) {
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
-                        TextButton(onClick = {
-                            CarPopup.listener?.let { CarPopup.boost(it) }
-                            refresh++
-                        }) { Text("🔔 להדליק עכשיו את הקפיצה של וואטסאפ") }
                     }
-                    Text(
-                        "פעם אחת: אנדרואיד אוטו מציג רק אפליקציות מחנות Play. כדי שיציג גם את קיצורים:\n1. פותחים את הגדרות אנדרואיד אוטו (בכפתור כאן)\n2. לוחצים 10 פעמים על \"גרסה\" למטה, ומאשרים\n3. בתפריט ⋮ למעלה ← הגדרות מפתח ← מסמנים \"מקורות לא ידועים\"",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    TextButton(onClick = {
-                        val pkg = "com.google.android.projection.gearhead"
-                        val i = ctx.packageManager.getLaunchIntentForPackage(pkg)
-                            ?: Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$pkg"))
-                        runCatching { ctx.startActivity(i) }.onFailure { Actions.toast(ctx, "אנדרואיד אוטו לא מותקן") }
-                    }) { Text("לפתוח את הגדרות אנדרואיד אוטו ←") }
                 }
 
                 // ---------- גודל ומיקום (בדף "עוד") ----------

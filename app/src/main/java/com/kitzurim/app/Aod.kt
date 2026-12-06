@@ -153,22 +153,16 @@ class AodActivity : Activity() {
         window.attributes = window.attributes.apply { screenBrightness = 0.85f }
         // שחור לגמרי, בלי שעה: רק ההתראה בגלולה
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        // נגיעה בטעות (כיס, יד): המסך נכבה מיד ושום דבר לא נלחץ.
-        // לחיצה כפולה מהירה: רוצים להשתמש בטלפון, אז ממשיכים למסך הנעילה. (הקשה על הגלולה פותחת את ההודעה)
-        var lastTap = 0L
-        val tapOff = Runnable { main.removeCallbacks(off); main.post(off) }
+        // נגיעה במסך השחור (גם הקשה כפולה, בכל קצב): רוצים להשתמש בטלפון, אז המסך נשאר דלוק וממשיכים למסך הנעילה.
+        // (קודם רק הקשה כפולה מהירה מאוד נחשבה, וכל השאר כיבו את המסך: נראה כאילו המסך רק נדלק ונכבה)
+        // בכיס או הפוך המסך השחור לא נדלק בכלל, אז אין כאן נגיעות בטעות. הקשה על הגלולה פותחת את ההודעה
         root.setOnTouchListener { _: View, e: MotionEvent ->
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-                val now = android.os.SystemClock.uptimeMillis()
-                if (now - lastTap < 350) {
-                    main.removeCallbacks(tapOff)
-                    touched = true
-                    main.removeCallbacks(off)
-                    finish()
-                } else {
-                    lastTap = now
-                    main.postDelayed(tapOff, 360)
-                }
+            if (e.actionMasked == MotionEvent.ACTION_DOWN && !touched) {
+                touched = true
+                main.removeCallbacks(off)
+                main.removeCallbacks(watch)
+                finish()
+                overridePendingTransition(0, 0)
             }
             true
         }

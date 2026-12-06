@@ -20,8 +20,6 @@ import android.service.notification.NotificationListenerService
 object CarPopup {
     private val apps = listOf("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.telegram.messenger.web")
 
-    /** אפליקציה שהחלון הקופץ שלה נשלט כאן (ברכב קופץ, בטלפון רק הגלולה) */
-    fun handles(pkg: String) = pkg in apps
     private fun sp(c: Context) = c.getSharedPreferences("car_popup", Context.MODE_PRIVATE)
 
     /** המאזין להתראות של קיצורים (רק הוא יכול לשנות את ההגדרות של וואטסאפ) */
@@ -102,11 +100,12 @@ object CarPopup {
     }
 
     /**
-     * ברכב, וההודעה הזאת עצמה באמת קפצה בטלפון (אז אין צורך בגלולה).
-     * חשיבות גבוהה לבד לא מספיקה: המסך כבוי או נעול, "נא לא להפריע" / מצב נהיגה, הודעה שמתריעה רק פעם אחת,
-     * או קבוצה שרק הסיכום שלה מתריע: בכל אלה החלון הקופץ לא מופיע, ובלי הגלולה לא היה מופיע בטלפון כלום
+     * האם ההודעה הזאת כבר מופיעה בטלפון בחלון הקופץ של האפליקציה עצמה (ואז בלי גלולה, אחרת פעמיים).
+     * ברכב החלון הקופץ של האפליקציה דלוק, אז בדרך כלל כן. לא קופץ (ואז כן גלולה) רק כש:
+     * המסך כבוי או נעול, "נא לא להפריע" / מצב נהיגה חוסמים, או עדכון של הודעה שמבקשת להתריע רק פעם אחת.
+     * (התראה חדשה תמיד קופצת, גם אם היא "מתריעה פעם אחת". וקבוצה קופצת דרך הסיכום שלה, אז גם היא נחשבת)
      */
-    fun popsNow(l: NotificationListenerService, sbn: android.service.notification.StatusBarNotification): Boolean {
+    fun popsNow(l: NotificationListenerService, sbn: android.service.notification.StatusBarNotification, update: Boolean): Boolean {
         if (!on(l) || !inCar(l)) return false
         val r = NotificationListenerService.Ranking()
         if (!l.currentRanking.getRanking(sbn.key, r)) return false
@@ -114,12 +113,9 @@ object CarPopup {
         if (!r.matchesInterruptionFilter()) return false
         if (r.suppressedVisualEffects and NotificationManager.Policy.SUPPRESSED_EFFECT_PEEK != 0) return false
         if (runCatching { l.currentInterruptionFilter }.getOrDefault(0) > NotificationListenerService.INTERRUPTION_FILTER_ALL) return false
-        val power = l.getSystemService(android.os.PowerManager::class.java)
-        if (power?.isInteractive != true) return false
+        if (l.getSystemService(android.os.PowerManager::class.java)?.isInteractive != true) return false
         if (l.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) return false
-        val n = sbn.notification
-        if (n.flags and android.app.Notification.FLAG_ONLY_ALERT_ONCE != 0) return false
-        if (n.group != null && n.groupAlertBehavior == android.app.Notification.GROUP_ALERT_SUMMARY) return false
+        if (update && sbn.notification.flags and android.app.Notification.FLAG_ONLY_ALERT_ONCE != 0) return false
         return true
     }
 
@@ -175,33 +171,6 @@ object CarPopup {
         sp(c).edit().putString("last", "$t  $s").apply()
     }
 
-    /**
-     * ההודעה האחרונה מוואטסאפ: כל מה שקובע אם היא קופצת (גם בטלפון וגם ברכב).
-     * אנדרואיד אוטו מקפיץ רק הודעה ש"מתריעה": חשיבות גבוהה, לא נחסמת ב"נא לא להפריע", לא שקטה בכוונה,
-     * ולא "התראה בתוך קבוצה" שוואטסאפ ביקש שרק הסיכום שלה יתריע
-     */
-    fun inspect(l: NotificationListenerService, sbn: android.service.notification.StatusBarNotification) {
-        val n = sbn.notification
-        val r = NotificationListenerService.Ranking()
-        val ok = runCatching { l.currentRanking.getRanking(sbn.key, r) }.getOrDefault(false)
-        val parts = mutableListOf<String>()
-        if (ok) {
-            parts += "חשיבות ${r.importance}"
-            if (!r.matchesInterruptionFilter()) parts += "❌ נחסמה ב'נא לא להפריע'"
-            if (r.suppressedVisualEffects != 0) parts += "❌ הסתרה ${r.suppressedVisualEffects}"
-            if (Build.VERSION.SDK_INT >= 29 && r.isSuspended) parts += "❌ מושהית"
-            r.channel?.let { ch -> parts += "ערוץ ${ch.name}" + (if (ch.sound == null && !ch.shouldVibrate()) " (בלי צליל ורטט)" else "") }
-        } else parts += "אין דירוג"
-        val filter = runCatching { l.currentInterruptionFilter }.getOrDefault(0)
-        if (filter > NotificationListenerService.INTERRUPTION_FILTER_ALL) parts += "❌ 'נא לא להפריע' דלוק ($filter)"
-        if (n.flags and android.app.Notification.FLAG_ONLY_ALERT_ONCE != 0) parts += "מתריעה פעם אחת"
-        if (Build.VERSION.SDK_INT >= 26 && n.group != null && n.groupAlertBehavior == android.app.Notification.GROUP_ALERT_SUMMARY) parts += "❌ רק הסיכום מתריע"
-        if (Build.VERSION.SDK_INT >= 26 && n.group != null && n.groupAlertBehavior == android.app.Notification.GROUP_ALERT_CHILDREN) parts += "הודעה מתריעה"
-        if (n.flags and android.app.Notification.FLAG_GROUP_SUMMARY != 0) parts += "סיכום"
-        val t = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
-        sp(l).edit().putString("diag", "$t  " + parts.joinToString(" · ")).apply()
-    }
-
     /** מצב מלא, בשביל השורה במסך: אישור, רכב, ומה מצב כל ערוץ של וואטסאפ עכשיו */
     fun status(c: Context): String {
         val l = listener
@@ -224,7 +193,6 @@ object CarPopup {
             }
         }
         sp(c).getString("last", null)?.let { lines += "פעם אחרונה: $it" }
-        sp(c).getString("diag", null)?.let { lines += "הודעה אחרונה מוואטסאפ: $it" }
         val filter = l?.let { runCatching { it.currentInterruptionFilter }.getOrNull() }
         if (filter != null && filter > NotificationListenerService.INTERRUPTION_FILTER_ALL) lines += "❌ 'נא לא להפריע' דלוק עכשיו"
         return lines.joinToString("\n")
