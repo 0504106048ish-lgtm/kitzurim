@@ -325,12 +325,12 @@ private val G = Color(0xFF2AD49A)
 
 // החייגן: כהה (כמו קיצורים) או בהיר (אפור-בהיר רך). לפי הטלפון, או מתג בהגדרות
 internal var dialLight = false
-private val DBg get() = if (dialLight) Color(0xFFF4F5F8) else Color(0xFF0B0D13)
+private val DBg get() = if (dialLight) Color(0xFFECEEF2) else Color(0xFF0B0D13)
 private val DFg get() = if (dialLight) Color(0xFF14171F) else Color.White
 private val DSurf get() = if (dialLight) Color.White else Color(0xFF1C212B)
 private val DChip get() = if (dialLight) Color.White else Color(0xFF1A1E27)
-private val DSub get() = if (dialLight) Color(0xFF4A5160) else Color(0xFFC3C8D2)
-private val DNum get() = if (dialLight) Color(0xFF5A6372) else Color(0xFFA9B2C0)
+private val DSub get() = if (dialLight) Color(0xFF353B47) else Color(0xFFC3C8D2)
+private val DNum get() = if (dialLight) Color(0xFF454D5C) else Color(0xFFA9B2C0)
 
 /** מצב התצוגה של החייגן: "auto" (לפי הטלפון), "light", "dark" */
 object DialTheme {
@@ -343,7 +343,8 @@ object DialTheme {
         else -> (c.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) != android.content.res.Configuration.UI_MODE_NIGHT_YES
     }
 }
-private val Muted = Color(0xFF8B95A7)
+// בבהיר: כהה יותר, כדי שהטקסט המשני לא ייראה חיוור
+private val Muted get() = if (dialLight) Color(0xFF5F6879) else Color(0xFF8B95A7)
 private val Red = Color(0xFFFF4D5E)
 
 /** הלשוניות של החייגן */
@@ -560,15 +561,19 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                         .fillMaxWidth()
                         // איפה נגמרת שורת החיפוש: נגיעה מתחתיה מורידה את המקלדת
                         .onGloballyPositioned { searchBottom = it.positionInWindow().y + it.size.height - rootTop }
-                        .padding(start = 14.dp, end = 14.dp, top = 10.dp)
-                        .shadow(10.dp, RoundedCornerShape(18.dp))
+                        // מקום מתחת לצל, כדי שלא ייחתך בפס חד
+                        .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 8.dp)
+                        .shadow(if (dialLight) 4.dp else 10.dp, RoundedCornerShape(18.dp))
                         .clip(RoundedCornerShape(18.dp))
-                        // זכוכית: כהה שקוף למחצה עם ברק עדין למעלה
-                        .background(DSurf.copy(alpha = 0.92f))
-                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(DFg.copy(alpha = 0.10f), DFg.copy(alpha = 0.02f))))
+                        // רקע אטום: בשקוף הצל נראה דרכו, ויצר פסים לבנים ואפורים בתוך החיפוש
+                        .background(DSurf)
+                        .then(
+                            if (dialLight) Modifier
+                            else Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(DFg.copy(alpha = 0.10f), DFg.copy(alpha = 0.02f)))),
+                        )
                         .border(
                             if (active) 1.5.dp else 1.dp,
-                            if (active) G else DFg.copy(alpha = 0.16f),
+                            if (active) G else DFg.copy(alpha = if (dialLight) 0.12f else 0.16f),
                             RoundedCornerShape(18.dp),
                         )
                         .padding(start = 14.dp, end = 6.dp),
@@ -607,6 +612,8 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                             Modifier
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(if (on) G else DChip)
+                                // בבהיר: מסגרת עדינה, כדי שהלשונית הלבנה לא תיבלע ברקע
+                                .border(1.dp, if (!on && dialLight) DFg.copy(alpha = 0.10f) else Color.Transparent, RoundedCornerShape(14.dp))
                                 .clickable { tab = i }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -741,13 +748,13 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                             Modifier
                                 .fillMaxWidth()
                                 .onGloballyPositioned { searchH = it.size.height }
-                                .background(DBg.copy(alpha = 0.9f)),
+                                .background(DBg.copy(alpha = if (dialLight) 0.97f else 0.9f)),
                         ) { searchBar() }
                         Box(
                             Modifier
                                 .fillMaxWidth()
                                 .height(18.dp)
-                                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(DBg.copy(alpha = 0.9f), Color.Transparent))),
+                                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(DBg.copy(alpha = if (dialLight) 0.97f else 0.9f), Color.Transparent))),
                         )
                     }
                 }
@@ -933,6 +940,16 @@ private fun dialDashes(n: String): Set<Int> {
     return out
 }
 
+/** מספר לתצוגה ברשימות, עם קווים כמו במקלדת: 050-123-4567 (מספר עם * או #, או מחו"ל: כמו שהוא) */
+internal fun fmtPhone(raw: String): String {
+    if (raw.any { it.isLetter() }) return raw
+    val n = raw.filter { it.isDigit() || it == '+' }
+    if (n.length < 7 || raw.any { it == '*' || it == '#' }) return raw
+    val d = dialDashes(n)
+    if (d.isEmpty()) return raw
+    return buildString { n.forEachIndexed { i, c -> append(c); if (i in d) append('-') } }
+}
+
 @Composable
 private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<PhoneEntry>, onCall: (String) -> Unit) {
     val ctx = LocalContext.current
@@ -1051,7 +1068,7 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         Text(e.name, color = DFg, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(e.number, color = DNum, fontSize = 14.sp, maxLines = 1)
+                        Text(fmtPhone(e.number), color = DNum, fontSize = 14.sp, maxLines = 1)
                     }
                     Text(if (isOpen) "˄" else "˅", color = Muted, fontSize = 14.sp)
                 }
@@ -1467,7 +1484,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f, fill = false)) {
                                 HlName(
-                                    e.name,
+                                    if (e.name == e.number && hl.isBlank()) fmtPhone(e.name) else e.name,
                                     hl,
                                     color = if (e.type == CallLog.Calls.MISSED_TYPE) Red else DFg,
                                     fontSize = 15.5.sp,
@@ -1484,7 +1501,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                         }
                         // שורה שנייה: המספר, גדול וברור (מספר בלי שם כבר כתוב למעלה)
                         if (e.number.isNotBlank() && e.name != e.number) CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Text(e.number, color = DNum, fontSize = 14.sp, maxLines = 1, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
+                            Text(fmtPhone(e.number), color = DNum, fontSize = 14.sp, maxLines = 1, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
                         }
                     }
                     Text(if (isOpen) "⌃" else "⌄", color = Muted, fontSize = 18.sp)

@@ -232,6 +232,11 @@ class ReplyListener : NotificationListenerService() {
         runCatching { CarPopup.seen(this, sbn.packageName, n.channelId) }
         NotchOverlay.notificationPosted(sbn.key, color, m)
         if (popped) return
+        // הטלפון נעול והמסך דלוק: ההודעה כבר מופיעה ברשימה של מסך הנעילה, אז בלי גלולה (אחרת פעמיים).
+        // (מסך כבוי: כן, דרך המסך השחור של "הודעה כשהמסך כבוי")
+        val screenOn = runCatching { getSystemService(android.os.PowerManager::class.java)?.isInteractive == true }.getOrDefault(false)
+        val locked = runCatching { getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true }.getOrDefault(false)
+        if (screenOn && locked) return
         LivePill.showMessage(pillTitle, pillText, color, n.contentIntent, msg = m, burst = count > 1)
         // המסך כבוי: "תמיד מופעל" של קיצורים מדליק לרגע מסך שחור ומראה את ההודעה בגלולה
         Aod.message(this) { LivePill.showMessage(pillTitle, pillText, color, n.contentIntent, msg = m) }
