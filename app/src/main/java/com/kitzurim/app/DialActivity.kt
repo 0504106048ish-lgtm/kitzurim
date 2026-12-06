@@ -1153,6 +1153,25 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                 }
             }
         }
+        // מזהים את המספר כבר תוך כדי הקלדה: איש קשר, ואם לא שמור, השם מ-Truecaller, מוואטסאפ או מהשיחות האחרונות
+        val who = remember(digitsNow, contacts, recents) {
+            if (digitsNow.length < 7) null else {
+                val k = digitsNow.takeLast(9)
+                fun same(n: String) = n.filter(Char::isDigit).takeLast(9) == k
+                contacts.firstOrNull { same(it.number) }?.name?.let { it to false }
+                    ?: (CallerId.nameFor(ctx, digitsNow) ?: WaPhotos.name(ctx, digitsNow)
+                        ?: recents.firstOrNull { same(it.number) && it.name.isNotBlank() && it.name != it.number }?.name)?.let { it to true }
+            }
+        }
+        if (who != null) Text(
+            if (who.second) "🔎 ${who.first}" else who.first,
+            color = if (who.second) Color(0xFF64B5F6) else G,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp),
+        )
         if (unknown) {
             Text(
                 "＋ הוסף לאנשי קשר",
