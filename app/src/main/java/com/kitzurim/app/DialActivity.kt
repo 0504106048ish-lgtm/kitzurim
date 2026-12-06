@@ -1174,15 +1174,32 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
             }
         }
         // מזהים את המספר כבר תוך כדי הקלדה: איש קשר, ואם לא שמור, השם מ-Truecaller, מוואטסאפ או מהשיחות האחרונות
-        val who = remember(digitsNow, contacts, recents) {
+        // (batchText בתוך המפתח: אחרי זיהוי ב-Truecaller השם מתעדכן לבד)
+        val idBusy = CallerId.batchText
+        val who = remember(digitsNow, contacts, recents, idBusy) {
             if (digitsNow.length < 7) null else {
                 val k = digitsNow.takeLast(9)
                 fun same(n: String) = n.filter(Char::isDigit).takeLast(9) == k
-                contacts.firstOrNull { same(it.number) }?.name?.let { it to false }
-                    ?: (CallerId.nameFor(ctx, digitsNow) ?: WaPhotos.name(ctx, digitsNow)
-                        ?: recents.firstOrNull { same(it.number) && it.name.isNotBlank() && it.name != it.number }?.name)?.let { it to true }
+                fun real(s: String?) = s?.trim()?.takeIf { it.isNotBlank() && it.any(Char::isLetter) }
+                (contacts.firstOrNull { same(it.number) }?.name ?: real(runCatching { Calls.lookup(ctx, number)?.first }.getOrNull()))
+                    ?.let { it to false }
+                    ?: (real(CallerId.nameFor(ctx, digitsNow)) ?: real(WaPhotos.name(ctx, digitsNow))
+                        ?: real(recents.firstOrNull { same(it.number) && real(it.name) != null }?.name)
+                        ?: real(runCatching { Calls.logName(ctx, number) }.getOrNull()))?.let { it to true }
             }
         }
+        // מספר מלא שאף אחד עוד לא זיהה: כפתור לזהות אותו ב-Truecaller
+        if (who == null && digitsNow.length >= 9 && unknown && CallerId.installed(ctx)) Text(
+            if (idBusy != null) "🔎 מזהה…" else "🔎 מי זה? זהה ב-${CallerId.appName(ctx)}",
+            color = Color(0xFF64B5F6),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(enabled = idBusy == null) { CallerId.identifyAll(ctx, listOf(number)) }
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+        )
         if (who != null) Text(
             if (who.second) "🔎 ${who.first}" else who.first,
             color = if (who.second) Color(0xFF64B5F6) else G,

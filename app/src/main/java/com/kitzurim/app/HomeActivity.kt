@@ -1327,7 +1327,7 @@ private fun ActionPicker(
     onPick: (ActionType) -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(24.dp), color = Neon.Popup, border = androidx.compose.foundation.BorderStroke(1.dp, Neon.PopupEdge), shadowElevation = 12.dp) {
+        Surface(shape = RoundedCornerShape(24.dp), color = Neon.Popup, contentColor = Neon.Text, border = androidx.compose.foundation.BorderStroke(1.dp, Neon.PopupEdge), shadowElevation = 12.dp) {
             Column(Modifier.padding(vertical = 16.dp)) {
                 Text(
                     if (appName != null) "$appName · ${g.label}: מה לעשות?" else "${g.label}: מה לעשות?",
@@ -1375,7 +1375,7 @@ private fun AppGesturesDialog(
 ) {
     val ctx = LocalContext.current
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(24.dp), color = Neon.Popup, border = androidx.compose.foundation.BorderStroke(1.dp, Neon.PopupEdge), shadowElevation = 12.dp) {
+        Surface(shape = RoundedCornerShape(24.dp), color = Neon.Popup, contentColor = Neon.Text, border = androidx.compose.foundation.BorderStroke(1.dp, Neon.PopupEdge), shadowElevation = 12.dp) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("📱 $name", style = MaterialTheme.typography.titleMedium)
                 Text(
@@ -1456,7 +1456,7 @@ private fun AppPicker(onDismiss: () -> Unit, onPick: (String, String) -> Unit) {
     }
     var filter by remember { mutableStateOf("") }
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(24.dp), color = Neon.Popup, border = androidx.compose.foundation.BorderStroke(1.dp, Neon.PopupEdge), shadowElevation = 12.dp) {
+        Surface(shape = RoundedCornerShape(24.dp), color = Neon.Popup, contentColor = Neon.Text, border = androidx.compose.foundation.BorderStroke(1.dp, Neon.PopupEdge), shadowElevation = 12.dp) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("איזו אפליקציה לפתוח?", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
@@ -1503,7 +1503,7 @@ private fun AppPicker(onDismiss: () -> Unit, onPick: (String, String) -> Unit) {
 private fun UrlDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var url by remember { mutableStateOf("") }
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(24.dp), color = Neon.Popup, border = androidx.compose.foundation.BorderStroke(1.dp, Neon.PopupEdge), shadowElevation = 12.dp) {
+        Surface(shape = RoundedCornerShape(24.dp), color = Neon.Popup, contentColor = Neon.Text, border = androidx.compose.foundation.BorderStroke(1.dp, Neon.PopupEdge), shadowElevation = 12.dp) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("איזה אתר לפתוח?", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(

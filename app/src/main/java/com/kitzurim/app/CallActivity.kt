@@ -694,13 +694,17 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                 Spacer(Modifier.height(16.dp))
             }
             Spacer(Modifier.height(if (v.ringing) 30.dp else 0.dp))
-            val nameSize by androidx.compose.animation.core.animateFloatAsState(if (keypad && !v.ringing) 24f else if (v.ringing) 32f else 28f, tween(300), label = "name")
+            val nameSize by androidx.compose.animation.core.animateFloatAsState(if (keypad && !v.ringing) 26f else if (v.ringing) 32f else 34f, tween(300), label = "name")
             // המספר עם קווים (054-840-0474)
             val shownNumber = v.number?.let { fmtPhone(it) }
+            // כשאין שם (רק מספר): מציגים אותו עם קווים ומשמאל לימין, כדי ש"*8787" לא יתהפך ל"8787*"
+            val numericName = v.name.none { it.isLetter() }
+            val nameText = if (numericName) fmtPhone(v.name) else v.name
+            val nameStyle = androidx.compose.ui.text.TextStyle(textDirection = if (numericName) androidx.compose.ui.text.style.TextDirection.Ltr else androidx.compose.ui.text.style.TextDirection.Content)
             @Composable
             fun Details(align: TextAlign) {
                 if (v.number != null && v.number != v.name) {
-                    Text(shownNumber ?: v.number, color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, textAlign = align, modifier = Modifier.padding(top = 4.dp))
+                    if (!numericName) Text(shownNumber ?: v.number, color = Color.White.copy(alpha = 0.6f), fontSize = 16.sp, textAlign = align, modifier = Modifier.padding(top = 4.dp), style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
                     if (v.spam) Text("⚠️ ספאם לפי ${v.idSource}", color = Color(0xFFFF6B6B), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = align, modifier = Modifier.padding(top = 2.dp))
                     else if (v.fromTruecaller) Text("זוהה ע״י ${v.idSource}", color = Color(0xFF64B5F6), fontSize = 12.sp, textAlign = align, modifier = Modifier.padding(top = 2.dp))
                 }
@@ -709,7 +713,7 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                 // שיחה נכנסת: תמונה גדולה ומתחתיה השם (כמו קודם)
                 Avatar(v.name, v.photo, 118, breathing = true, acc = acc)
                 Spacer(Modifier.height(30.dp))
-                Text(v.name, color = Color.White, fontSize = nameSize.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2)
+                Text(nameText, color = Color.White, fontSize = nameSize.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, style = nameStyle)
                 Details(TextAlign.Center)
             } else {
                 // בשיחה ובחיוג: תמונה קטנה והשם באותה שורה למעלה, כדי שיהיה יותר מקום (המקלדת פתוחה: רק השם)
@@ -720,10 +724,10 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                         exit = androidx.compose.animation.fadeOut(tween(180)) + androidx.compose.animation.shrinkHorizontally(tween(280)),
                     ) {
                         // (לתמונה יש כבר שוליים מסביב, אז בלי רווח נוסף)
-                        Avatar(v.name, v.photo, 58, breathing = false, acc = acc)
+                        Avatar(v.name, v.photo, 76, breathing = false, acc = acc)
                     }
                     Column(Modifier.weight(1f, fill = false)) {
-                        Text(v.name, color = Color.White, fontSize = nameSize.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, lineHeight = (nameSize + 4).sp)
+                        Text(nameText, color = Color.White, fontSize = nameSize.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, lineHeight = (nameSize + 4).sp, style = nameStyle)
                         Details(TextAlign.Start)
                     }
                 }
