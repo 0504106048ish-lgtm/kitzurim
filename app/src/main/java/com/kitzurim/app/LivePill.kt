@@ -678,6 +678,28 @@ object LivePill {
         morphScreen(grow = false) {}
     }
 
+    /** הגלולה נחתה (אחרי היציאה ממסך השיחה): קפיצה גמישה קטנה, נמעכת ונמתחת ונרגעת */
+    private fun landJelly(b: View) {
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 520
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                if (bg !== b) { cancel(); return@addUpdateListener }
+                val t = it.animatedValue as Float
+                val w = kotlin.math.sin(t * 3f * Math.PI.toFloat()) * (1f - t) * (1f - t)
+                b.pivotX = b.width / 2f; b.pivotY = b.height / 2f
+                b.scaleX = 1f + 0.08f * w
+                b.scaleY = 1f - 0.14f * w
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (bg === b) { b.scaleX = 1f; b.scaleY = 1f }
+                }
+            })
+            start()
+        }
+    }
+
     /**
      * מעבר בין מסך השיחה לגלולה: grow=false המסך מתכווץ לחור, grow=true הגלולה מתרחבת לכל המסך.
      * מחזיר false אם לא הצליח להתחיל (ואז פותחים בלי אנימציה)
@@ -729,15 +751,16 @@ object LivePill {
         if (grow) removeNow()
 
         ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = if (grow) 360 else 420
-            interpolator = if (grow) android.view.animation.AccelerateDecelerateInterpolator() else android.view.animation.DecelerateInterpolator(1.6f)
-            // מתכווצת: באמצע הדרך מכינים את הגלולה הקטנה האמיתית (שקופה, מוכנה עם השם והזמן),
+            duration = if (grow) 360 else 520
+            // יוצאים מהשיחה: תנועה רכה ואחידה (מתחילה לאט, לא "עפה" למעלה), ובסוף הגלולה נוחתת עם ג'לי קטן
+            interpolator = if (grow) android.view.animation.AccelerateDecelerateInterpolator() else android.view.animation.PathInterpolator(0.65f, 0f, 0.35f, 1f)
+            // מתכווצת: כבר בהתחלה מכינים את הגלולה הקטנה האמיתית (שקופה, מוכנה עם השם והזמן),
             // מודדים איפה ובאיזה גודל היא בדיוק, וממשיכים להתכווץ בדיוק אליה. בסוף רק מחליפים: בלי קפיצה
             var prepared = false
             addUpdateListener {
                 // f=1 גלולה, f=0 כל המסך
                 val f = if (grow) 1f - (it.animatedValue as Float) else it.animatedValue as Float
-                if (!grow && !prepared && f > 0.45f) {
+                if (!grow && !prepared) {
                     prepared = true
                     dialSince = SystemClock.elapsedRealtime() - 10_000
                     bigUntil = 0L
@@ -748,6 +771,9 @@ object LivePill {
                     showSmallNow = false
                     instantNext = false
                     window?.alpha = 0f
+                    // לא מחכים לצילום של הזכוכית (הוא היה מצלם את המסך שמתכווץ): זכוכית מעושנת רגילה, והיא מופיעה רק בסוף
+                    lensReveal = null
+                    Lens.cancel()
                 }
                 if (prepared) {
                     // המקום והגודל האמיתיים של הגלולה שהוכנה
@@ -767,7 +793,9 @@ object LivePill {
                 val w = screenW + (endW - screenW) * f
                 val h = screenH + (endH - screenH) * f
                 val left = (screenW / 2f) + (cx - screenW / 2f) * f - w / 2f
-                val top = (screenH / 2f) + (cy - screenH / 2f) * f - h / 2f
+                // עולה בעקומה עדינה (קצת יותר מהר מהכיווץ), ולא בקו ישר
+                val fy = if (grow) f else 1f - Math.pow((1f - f).toDouble(), 1.4).toFloat()
+                val top = (screenH / 2f) + (cy - screenH / 2f) * fy - h / 2f
                 val p = box.layoutParams as FrameLayout.LayoutParams
                 p.width = w.toInt()
                 p.height = h.toInt()
@@ -775,8 +803,18 @@ object LivePill {
                 p.topMargin = top.toInt()
                 box.layoutParams = p
                 bgDrawable.cornerRadius = 40 * d + (endH / 2f - 40 * d) * f
-                // ליד הגלולה: שחור עם המסגרת הירוקה של הגלולה
-                if (f > 0.7f) {
+                if (!grow) {
+                    // הצבע עובר בהדרגה מהמסך של השיחה לזכוכית של הגלולה, עם קו האור הלבן (בלי החלפה בבת אחת)
+                    val framed = NotchPrefs.pillFrame(s)
+                    val g = ((f - 0.35f) / 0.5f).coerceIn(0f, 1f)
+                    val to = if (framed) Color.argb(150, 24, 26, 32) else Color.BLACK
+                    bgDrawable.colors = intArrayOf(
+                        androidx.core.graphics.ColorUtils.blendARGB(full[0], to, g),
+                        androidx.core.graphics.ColorUtils.blendARGB(full[1], to, g),
+                    )
+                    bgDrawable.setStroke((1.2f * d).toInt(), if (framed) Color.argb((160 * g).toInt(), 255, 255, 255) else Color.TRANSPARENT)
+                } else if (f > 0.7f) {
+                    // ליד הגלולה: שחור עם המסגרת הירוקה של הגלולה
                     // כמו הגלולה עצמה: זכוכית עם מסגרת, או שחור לגמרי אם המסגרת כבויה
                     val framed = NotchPrefs.pillFrame(s)
                     bgDrawable.colors = if (framed) intArrayOf(GlassDrawable.TOP, GlassDrawable.TOP) else intArrayOf(Color.BLACK, Color.BLACK)
@@ -800,6 +838,7 @@ object LivePill {
                         val ready = window
                         if (prepared && ready != null) {
                             ready.alpha = 1f
+                            bg?.let { landJelly(it) }
                             onEnd()
                             ready.post { runCatching { wm.removeView(root) } }
                             return
