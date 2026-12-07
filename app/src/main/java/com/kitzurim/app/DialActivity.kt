@@ -201,6 +201,7 @@ class DialActivity : ComponentActivity() {
             call(n)
             return
         }
+        if (missedAction(intent)) return
         // בהיר או כהה (לפי הטלפון או לפי המתג), וסמלי שורת המצב בהתאם
         dialLight = DialTheme.light(this)
         if (dialLight) enableEdgeToEdge(
@@ -253,8 +254,30 @@ class DialActivity : ComponentActivity() {
             call(n)
             return
         }
+        if (missedAction(intent, keep = true)) return
         intent.data?.schemeSpecificPart?.takeIf { it.isNotBlank() }?.let { start = it }
         if (intent.getBooleanExtra(EXTRA_KEYPAD, false)) padReq++
+    }
+
+    /** כפתור בהתראה של שיחה שלא נענתה: הודעה / וואטסאפ / תזכורת. ההתראה יורדת, והחייגן לא נפתח */
+    private fun missedAction(i: android.content.Intent?, keep: Boolean = false): Boolean {
+        i ?: return false
+        val sms = i.getStringExtra(EXTRA_SMS)
+        val wa = i.getStringExtra(EXTRA_WA)
+        val remind = i.getStringExtra(EXTRA_REMIND)
+        if (sms == null && wa == null && remind == null) return false
+        MissedCalls.seen(this)
+        when {
+            sms != null -> runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, Uri.parse("smsto:$sms"))) }
+            wa != null -> Actions.openWhatsApp(this, wa, null)
+            remind != null -> {
+                val name = Calls.lookup(this, remind)?.first ?: CallerId.nameFor(this, remind) ?: remind
+                CallBackReminder.schedule(this, name, remind, 60)
+                android.widget.Toast.makeText(this, "⏰ אזכיר לך לחזור בעוד שעה", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        if (!keep) finish()
+        return true
     }
 
     override fun onResume() {
@@ -318,6 +341,10 @@ class DialActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_CALL = "call_number"
+        // מהכפתורים בהתראה של שיחה שלא נענתה
+        const val EXTRA_SMS = "sms_number"
+        const val EXTRA_WA = "wa_number"
+        const val EXTRA_REMIND = "remind_number"
         const val EXTRA_KEYPAD = "open_keypad"
     }
 }

@@ -43,6 +43,20 @@ object MissedCalls {
             .setNumber(count)
             .setBadgeIconType(NotificationCompat.BADGE_ICON_SMALL)
         if (who != null) b.setContentText(if (count == 1) who else "האחרונה: $who")
+        // כפתורים (למי שהתקשר אחרון): חזרה, הודעה, וואטסאפ (ואם אין וואטסאפ: תזכורת בעוד שעה)
+        val num = number?.takeIf { n -> n.any { it.isDigit() } }
+        if (num != null) {
+            fun dial(code: Int, extra: String) = PendingIntent.getActivity(
+                c, ID + code,
+                Intent(c, DialActivity::class.java).putExtra(extra, num).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            b.addAction(0, "📞 חזרה", dial(1, DialActivity.EXTRA_CALL))
+            b.addAction(0, "💬 הודעה", dial(2, DialActivity.EXTRA_SMS))
+            val wa = listOf("com.whatsapp", "com.whatsapp.w4b").any { c.packageManager.getLaunchIntentForPackage(it) != null }
+            if (wa) b.addAction(0, "וואטסאפ", dial(3, DialActivity.EXTRA_WA))
+            else b.addAction(0, "⏰ תזכיר בעוד שעה", dial(4, DialActivity.EXTRA_REMIND))
+        }
         runCatching { nm.notify(ID, b.build()) }
     }
 
