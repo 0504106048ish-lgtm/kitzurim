@@ -230,6 +230,8 @@ class ReplyListener : NotificationListenerService() {
         // ברכב: החלון הקופץ של האפליקציה דלוק (בלי זה הרכב לא מקפיץ אותה), אז אם הוא באמת קפץ בטלפון, בלי גלולה
         val popped = runCatching { CarPopup.popsNow(this, sbn, update) }.getOrDefault(false)
         runCatching { CarPopup.seen(this, sbn.packageName, n.channelId) }
+        // לא ברכב ואנדרואיד בכל זאת הקפיץ אותה: מתקנים (או מבקשים אישור), כדי שמההודעה הבאה רק הגלולה
+        if (!popped) runCatching { CarPopup.noteDouble(this, sbn, update) }
         NotchOverlay.notificationPosted(sbn.key, color, m)
         if (popped) return
         // הטלפון נעול והמסך דלוק: ההודעה כבר מופיעה ברשימה של מסך הנעילה, אז בלי גלולה (אחרת פעמיים).

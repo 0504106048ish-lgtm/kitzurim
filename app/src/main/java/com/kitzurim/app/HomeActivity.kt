@@ -484,6 +484,27 @@ fun HomeScreen(resumes: Int) {
                     ColorLine("🔊 עוצמת קול", "volume", 0xFF4FB3FF.toInt())
                 }
 
+                // ---------- הודעה פעמיים (גם החלון של אנדרואיד וגם הגלולה) ----------
+                if (page == "pill" && remember(refresh) { CarPopup.doubleSeen(ctx) }) Card {
+                    Text("⚠️ הודעות מופיעות פעמיים", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "גם החלון הקופץ של וואטסאפ וגם הגלולה. כדי שיהיה רק הגלולה, קיצורים צריכה לכבות את החלון הקופץ של וואטסאפ, ואנדרואיד מרשה את זה רק אחרי אישור חד-פעמי: נפתחת רשימה של מכשירים ורשתות Wi-Fi, ובוחרים משהו אחד, לא משנה מה (למשל הראוטר של הבית). צריך מיקום ו-Wi-Fi דלוקים. הצליל והרטט נשארים.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = {
+                        if (!CarPopup.on(ctx)) CarPopup.setOn(ctx, true)
+                        if (CarPopup.approved(ctx)) {
+                            CarPopup.listener?.let { CarPopup.sync(it) }
+                            refresh++
+                        } else {
+                            val act = generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }
+                                .filterIsInstance<android.app.Activity>().firstOrNull()
+                            if (act != null) CarPopup.approve(act) { CarPopup.listener?.let { CarPopup.sync(it) }; refresh++ }
+                        }
+                    }) { Text("לתקן עכשיו ←") }
+                }
+
                 // ---------- הגלולה החיה ----------
                 if (page == "pill") Card {
                     Text(

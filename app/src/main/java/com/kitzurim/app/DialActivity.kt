@@ -803,9 +803,8 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                     val path = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, r)) }
                     clipPath(path) { this@drawWithContent.drawContent() }
                 }
-                // זכוכית: שכבה חצי-שקופה מעל הרשימה המטושטשת
-                .background(DBg.copy(alpha = 0.72f))
-                .graphicsLayer { alpha = (padP * 1.6f).coerceAtMost(1f) },
+                // רקע מלא מהרגע הראשון: העיגול שגדל מכסה מיד את מה שמאחור (ולא רק בסוף הפתיחה)
+                .background(DBg),
         ) {
             Column(Modifier.fillMaxSize()) {
                 Text(
@@ -814,7 +813,7 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                     fontSize = 14.sp,
                     modifier = Modifier.clickable { keypad = false }.padding(18.dp),
                 )
-                Box(Modifier.weight(1f)) { Keypad(start, contacts, recents, onCall) }
+                Box(Modifier.weight(1f)) { Keypad(start, contacts, recents, onCall) { keypad = false } }
             }
         }
     }
@@ -952,7 +951,7 @@ internal fun fmtPhone(raw: String): String {
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<PhoneEntry>, onCall: (String) -> Unit) {
+private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<PhoneEntry>, onCall: (String) -> Unit, onClose: () -> Unit = {}) {
     val ctx = LocalContext.current
     // רטט קל בכל הקשה, כמו במקלדת של הטלפון
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -1007,11 +1006,15 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
     // מספר שהוקלד ואינו שמור: אפשר להוסיף אותו לאנשי הקשר
     val digitsNow = number.filter(Char::isDigit)
     val unknown = digitsNow.length >= 6 && contacts.none { it.number.filter(Char::isDigit).takeLast(9) == digitsNow.takeLast(9) }
+    // אין מספר (ואין רשימה מעל המקשים): הקשה או גרירה מעל המקשים סוגרת את המקלדת, ולא מקטינה אותה
+    val emptyNow by androidx.compose.runtime.rememberUpdatedState(number.isEmpty())
+    val close by androidx.compose.runtime.rememberUpdatedState(onClose)
     val foldPad = remember {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
             // גוללים: קודם המקשים מתקפלים לפי התנועה של האצבע, ורק אחר כך הרשימה זזה
             override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
                 if (available.y == 0f || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return androidx.compose.ui.geometry.Offset.Zero
+                if (emptyNow) { close(); return androidx.compose.ui.geometry.Offset.Zero }
                 val full = fullH[0]
                 if (frac <= 0f || full <= 0f) return androidx.compose.ui.geometry.Offset.Zero
                 anim[0]?.cancel()
@@ -1030,7 +1033,8 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth().nestedScroll(foldPad),
+            Modifier.weight(1f).fillMaxWidth().nestedScroll(foldPad)
+                .pointerInput(Unit) { detectTapGestures { if (emptyNow) close() } },
             verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
         ) {
             items(found.size) { i ->

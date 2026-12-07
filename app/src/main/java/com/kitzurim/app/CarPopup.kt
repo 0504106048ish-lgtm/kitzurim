@@ -107,6 +107,30 @@ object CarPopup {
      */
     fun popsNow(l: NotificationListenerService, sbn: android.service.notification.StatusBarNotification, update: Boolean): Boolean {
         if (!on(l) || !inCar(l)) return false
+        return androidPops(l, sbn, update)
+    }
+
+    /**
+     * לא ברכב, וגם אנדרואיד הקפיץ את ההודעה (החלון של וואטסאפ) וגם הגלולה של קיצורים: פעמיים.
+     * אם יש אישור: מורידים עכשיו את החלון הקופץ של הערוץ הזה (מההודעה הבאה רק הגלולה).
+     * אין אישור: זוכרים, ובהגדרות של הגלולה מופיע כפתור לאשר פעם אחת
+     */
+    fun noteDouble(l: NotificationListenerService, sbn: android.service.notification.StatusBarNotification, update: Boolean) {
+        if (sbn.packageName == l.packageName || inCar(l) || !androidPops(l, sbn, update)) return
+        if (on(l) && approved(l)) { calm(l); return }
+        val first = !sp(l).getBoolean("double", false)
+        sp(l).edit().putBoolean("double", true).apply()
+        // פעם אחת בלבד: אחרי שההודעה נסגרת, הגלולה מספרת איפה מתקנים
+        if (first) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (!LivePill.showing()) LivePill.explain("⚠️", "ההודעה הופיעה פעמיים · לתיקון: קיצורים ← הגלולה")
+        }, 7000)
+    }
+
+    /** הודעות הופיעו פעמיים (של אנדרואיד ושל קיצורים) וחסר האישור כדי לתקן */
+    fun doubleSeen(c: Context) = sp(c).getBoolean("double", false) && !(on(c) && approved(c))
+
+    /** אנדרואיד מקפיץ את ההודעה הזו בטלפון עכשיו (החלון הקופץ של האפליקציה עצמה) */
+    private fun androidPops(l: NotificationListenerService, sbn: android.service.notification.StatusBarNotification, update: Boolean): Boolean {
         val r = NotificationListenerService.Ranking()
         if (!l.currentRanking.getRanking(sbn.key, r)) return false
         if (r.importance < NotificationManager.IMPORTANCE_HIGH) return false
