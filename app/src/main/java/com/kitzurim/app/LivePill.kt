@@ -143,6 +143,47 @@ object LivePill {
         }
     }
 
+    /** תמונת השיר מהנגן, רק אם היא תמונה אמיתית */
+    private fun mdArt(md: MediaMetadata?): Bitmap? =
+        realArt(md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART))
+
+    /** כבר בדקנו את התמונה הזו (בודקים כל תמונה פעם אחת) */
+    private val artCheck = java.util.WeakHashMap<Bitmap, Boolean>()
+
+    /**
+     * תמונת שיר אמיתית, או null: יש אפליקציות ששולחות במקום תמונה ריבוע אפור או סמל כללי של תו.
+     * אז מראים את הלוגו של האפליקציה. סימן: כמעט בלי צבע וכמעט בלי שינוי בהירות
+     */
+    private fun realArt(b: Bitmap?): Bitmap? {
+        if (b == null || b.isRecycled) return null
+        val ok = artCheck.getOrPut(b) {
+            runCatching {
+                val src = if (b.config == Bitmap.Config.HARDWARE) b.copy(Bitmap.Config.ARGB_8888, false) else b
+                val sm = Bitmap.createScaledBitmap(src, 12, 12, true)
+                val hsv = FloatArray(3)
+                var sum = 0f; var sum2 = 0f; var color = 0f
+                for (y in 0 until 12) for (x in 0 until 12) {
+                    Color.colorToHSV(sm.getPixel(x, y), hsv)
+                    sum += hsv[2]; sum2 += hsv[2] * hsv[2]
+                    color = max(color, hsv[1] * hsv[2])
+                }
+                if (sm !== src) sm.recycle()
+                if (src !== b) src.recycle()
+                val mean = sum / 144f
+                val sd = kotlin.math.sqrt(max(0f, sum2 / 144f - mean * mean))
+                color > 0.15f || sd > 0.2f
+            }.getOrDefault(true)
+        }
+        return if (ok) b else null
+    }
+
+    /** האפליקציה שמנגנת עכשיו (בשביל הלוגו), גם כשהנגן לא במצב "מנגן" ברגע הזה */
+    private fun musicPkg(s: Context, c: MediaController?): String? = c?.packageName ?: runCatching {
+        s.getSystemService(android.media.session.MediaSessionManager::class.java)
+            ?.getActiveSessions(android.content.ComponentName(s, ReplyListener::class.java))
+            ?.firstOrNull()?.packageName
+    }.getOrNull()
+
     /**
      * התמונה של מי ששלח, ובפינה התחתונה עיגול קטן עם הסמל המקורי של האפליקציה (הלוגו של וואטסאפ, של טלגרם...),
      * כדי לדעת מאיפה ההודעה. אם אין סמל: רק התמונה
@@ -1144,8 +1185,7 @@ object LivePill {
         if (kind != "player") return
         val md = c.metadata
         // רק תמונה אמיתית של השיר (הסמל של ספוטיפיי, עיגול אפור, לא נחשב תמונה)
-        val art = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        val art = mdArt(md)
         val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
         if (glowDone && art === glowArt && title == glowTitle) return
         glowArt = art
@@ -1175,8 +1215,7 @@ object LivePill {
         v.artist.text = who
         v.artist.visibility = if (who.isBlank()) View.GONE else View.VISIBLE
         v.cover?.let { img ->
-            val art = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            val art = mdArt(md)
             val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
             if (art !== lastArt || (art == null && title != lastArtTitle)) {
                 lastArt = art
@@ -1342,8 +1381,9 @@ object LivePill {
     private var liveArt: ImageView? = null
 
     /** נקרא כל שנייה כשמתנגן שיר. מראה את הגלולה הקבועה אם אין משהו אחר על המסך */
-    fun musicLive(art: android.graphics.Bitmap?) {
+    fun musicLive(art0: android.graphics.Bitmap?) {
         val s = NotchOverlay.service ?: return
+        val art = realArt(art0)
         if (!demoMode && (!NotchPrefs.pill(s) || !NotchPrefs.pillMusicLive(s))) return
         if (navKey != null) return // בזמן ניווט הניווט חשוב יותר
         if (songWindow != null) return // שיר חדש מוצג עכשיו (הוא יצא מהגלולה הזו)
@@ -1359,7 +1399,7 @@ object LivePill {
             Unit
         }) { ctx, left, right ->
             left.addView(eqBars(ctx, purple))
-            right.addView(NotchOverlay.playingController(s).let { pc -> artView(ctx, art, purple, pc?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE), pc?.packageName) }.also { liveArt = it })
+            right.addView(NotchOverlay.playingController(s).let { pc -> artView(ctx, art, purple, pc?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE), musicPkg(s, pc)) }.also { liveArt = it })
         }
         // המסגרת: עמומה, ומעליה הקו הסגול שמתמלא עד סוף השיר
         val b = bg
@@ -1776,7 +1816,7 @@ object LivePill {
 
         val ctl = NotchOverlay.playingController(s)
         val md = ctl?.metadata
-        val art = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        val art = mdArt(md)
         val who = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: ""
 
         // התוכן: תמונה עגולה קטנה, ובשורה אחת "שם השיר · הזמר"
@@ -1796,7 +1836,7 @@ object LivePill {
             clipToOutline = true
             // אין תמונה לשיר: הלוגו של האפליקציה שמנגנת, ואם אין, ריבוע בצבעי השיר
             if (art != null) setImageBitmap(art)
-            else (appLogo(s, ctl?.packageName, 64) ?: title.takeIf { !it.isNullOrBlank() }?.let { songArt(it, 64) })?.let { setImageBitmap(it) }
+            else (appLogo(s, musicPkg(s, ctl), 64) ?: title.takeIf { !it.isNullOrBlank() }?.let { songArt(it, 64) })?.let { setImageBitmap(it) }
         }
         content.addView(img, LinearLayout.LayoutParams((20 * d).toInt(), (20 * d).toInt()).apply { marginEnd = (7 * d).toInt() })
         val line = android.text.SpannableStringBuilder().apply {
@@ -1814,7 +1854,7 @@ object LivePill {
             ctl?.let { c -> showPlayer(c) }
             Unit
         }, long = line) { ctx, _, right ->
-            right.addView(artView(ctx, art, purple, title, ctl?.packageName).also { songImg = it })
+            right.addView(artView(ctx, art, purple, title, musicPkg(s, ctl)).also { songImg = it })
         }
         // בספוטיפיי התמונה של השיר החדש מגיעה רק אחרי רגע: בודקים שוב, ומחליפים כשהיא מגיעה
         if (art == null) listOf(500L, 1200L, 2200L).forEach { t ->
@@ -1822,7 +1862,7 @@ object LivePill {
                 val img = songImg ?: return@postDelayed
                 if (kind != "music") return@postDelayed
                 val md2 = NotchOverlay.playingController(s)?.metadata
-                val a2 = md2?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md2?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                val a2 = mdArt(md2)
                 if (a2 != null) img.setImageBitmap(a2)
             }, t)
         }

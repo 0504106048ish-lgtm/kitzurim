@@ -405,6 +405,18 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                 if (!low || available.y <= 0 || moved[0] || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return androidx.compose.ui.geometry.Offset.Zero
                 return take(available.y)
             }
+            // עזבו את האצבע באמצע: הכותרת לא נשארת תקועה באמצע, אלא נפתחת עד הסוף או נסגרת, לפי הכיוון
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                if (!low || headPx <= 0.5f || headPx >= rangePx - 0.5f) return androidx.compose.ui.unit.Velocity.Zero
+                val open = when {
+                    available.y > 300f -> true
+                    available.y < -300f -> false
+                    else -> headPx > rangePx / 2f
+                }
+                androidx.compose.animation.core.animate(headPx, if (open) rangePx else 0f,
+                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> headPx = v }
+                return available
+            }
         }
     }
     // המקלדת של החיפוש יורדת כשגוללים את הרשימה, או כשנוגעים במסך מתחת לשורת החיפוש
@@ -502,14 +514,16 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     "↙ ${if (fresh.size == 1) "שיחה אחת שלא נענתה" else "${fresh.size} שיחות שלא נענו"} · $names",
-                                    color = Color(0xFFFFB3B5),
+                                    // ברקע בהיר: אדום כהה וקריא (הוורוד הבהיר כמעט לא נראה)
+                                    color = if (dialLight) Color(0xFFB3202E) else Color(0xFFFFB3B5),
+                                    fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(Color(0x26FF5A5F))
-                                        .border(1.dp, Color(0x66FF5A5F), RoundedCornerShape(14.dp))
+                                        .background(if (dialLight) Color(0x1FE5303F) else Color(0x26FF5A5F))
+                                        .border(1.dp, if (dialLight) Color(0x99E5303F) else Color(0x66FF5A5F), RoundedCornerShape(14.dp))
                                         .clickable { tab = 3 }
                                         .padding(horizontal = 12.dp, vertical = 7.dp),
                                 )
@@ -1802,21 +1816,21 @@ private fun ContactActions(number: String, onCall: (String) -> Unit) {
     val ctx = LocalContext.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         ActionDot(DialIcons.call, "חיוג", G, Color(0xFF04261A)) { onCall(number) }
-        ActionDot(DialIcons.message, "הודעה", Color(0xFF4FB3FF).copy(alpha = 0.16f), Color(0xFF7CC6FF)) {
+        ActionDot(DialIcons.message, "הודעה", Color(0xFF4FB3FF).copy(alpha = 0.16f), if (dialLight) Color(0xFF1C6FB8) else Color(0xFF7CC6FF)) {
             runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, Uri.parse("smsto:" + number))) }
         }
         WhatsAppDot {
             val n = Actions.normalizePhone(number)
             runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://wa.me/$n"))) }
         }
-        ActionDot(DialIcons.copy, "העתקה", Color(0xFFFFB340).copy(alpha = 0.16f), Color(0xFFFFC56B)) {
+        ActionDot(DialIcons.copy, "העתקה", Color(0xFFFFB340).copy(alpha = if (dialLight) 0.22f else 0.16f), if (dialLight) Color(0xFFB36B00) else Color(0xFFFFC56B)) {
             runCatching {
                 ctx.getSystemService(android.content.ClipboardManager::class.java)
                     ?.setPrimaryClip(android.content.ClipData.newPlainText("מספר", number))
             }
             Actions.toast(ctx, "📋 המספר הועתק")
         }
-        ActionDot(DialIcons.contact, "איש קשר", Color(0xFFB388FF).copy(alpha = 0.16f), Color(0xFFC9A8FF)) {
+        ActionDot(DialIcons.contact, "איש קשר", Color(0xFFB388FF).copy(alpha = if (dialLight) 0.22f else 0.16f), if (dialLight) Color(0xFF6A3FC4) else Color(0xFFC9A8FF)) {
             runCatching {
                 ctx.startActivity(android.content.Intent(ContactsContract.Intents.SHOW_OR_CREATE_CONTACT, Uri.parse("tel:" + number)))
             }
