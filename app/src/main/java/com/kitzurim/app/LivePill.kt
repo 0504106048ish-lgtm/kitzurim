@@ -53,6 +53,8 @@ object LivePill {
     private var collapsedW = 0
     /** הגלולה הבאה נמתחת ישר מהגלולה שעל המסך (בלי להיכנס לחור ולצאת שוב), למשל הקשה על גלולת השיחה */
     private var growNext = false
+    /** הגלולה מחכה לצילום של הזכוכית: מה שמראה אותה כשהוא מוכן */
+    private var lensReveal: (() -> Unit)? = null
 
     /** כמה קטן העיגול שיוצא מהחור ונכנס אליו (יחסית לגובה הגלולה): בגודל החור שרואים */
     private var holeScale = 0.4f
@@ -133,6 +135,13 @@ object LivePill {
 
     /** סמלי אפליקציות קטנים (שומרים כדי לא לטעון כל פעם) */
     private val appIcons = HashMap<String, Bitmap?>()
+
+    /** הלוגו של אפליקציית המוזיקה שמנגנת (כשלשיר אין תמונה) */
+    private fun appLogo(ctx: Context, pkg: String?, px: Int): Bitmap? = pkg?.let { p ->
+        appIcons.getOrPut("$p@$px") {
+            runCatching { ctx.packageManager.getApplicationIcon(p).toBitmap(px, px) }.getOrNull()
+        }
+    }
 
     /**
      * התמונה של מי ששלח, ובפינה התחתונה עיגול קטן עם הסמל המקורי של האפליקציה (הלוגו של וואטסאפ, של טלגרם...),
@@ -1173,7 +1182,7 @@ object LivePill {
                 lastArt = art
                 lastArtTitle = title
                 // אין תמונה: ריבוע בצבעים של השיר עם האות הראשונה, במקום העיגול האפור
-                img.setImageBitmap(art ?: songArt(title, 180))
+                img.setImageBitmap(art ?: appLogo(img.context, c.packageName, 180) ?: songArt(title, 180))
             }
         }
         val playing = st?.state == PlaybackState.STATE_PLAYING
@@ -1350,7 +1359,7 @@ object LivePill {
             Unit
         }) { ctx, left, right ->
             left.addView(eqBars(ctx, purple))
-            right.addView(artView(ctx, art, purple, NotchOverlay.playingController(s)?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)).also { liveArt = it })
+            right.addView(NotchOverlay.playingController(s).let { pc -> artView(ctx, art, purple, pc?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE), pc?.packageName) }.also { liveArt = it })
         }
         // המסגרת: עמומה, ומעליה הקו הסגול שמתמלא עד סוף השיר
         val b = bg
@@ -1464,7 +1473,7 @@ object LivePill {
         if (kind == "musicLive") hide()
     }
 
-    private fun artView(ctx: Context, art: android.graphics.Bitmap?, color: Int, title: String? = null): ImageView {
+    private fun artView(ctx: Context, art: android.graphics.Bitmap?, color: Int, title: String? = null, pkg: String? = null): ImageView {
         val d = ctx.resources.displayMetrics.density
         return ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -1473,11 +1482,12 @@ object LivePill {
                 setColor(color)
             }
             clipToOutline = true
-            // אין תמונה לשיר: ריבוע בצבעים של השיר עם האות הראשונה
-            if (art != null) setImageBitmap(art) else if (!title.isNullOrBlank()) setImageBitmap(songArt(title, 64))
+            // אין תמונה לשיר: הלוגו של האפליקציה שמנגנת (ספוטיפיי, יוטיוב מיוזיק...), ואם אין, ריבוע בצבעי השיר
+            val logo = if (art == null) appLogo(ctx, pkg, 64) else null
+            if (art != null) setImageBitmap(art) else if (logo != null) setImageBitmap(logo) else if (!title.isNullOrBlank()) setImageBitmap(songArt(title, 64))
             layoutParams = LinearLayout.LayoutParams((18 * d).toInt(), (18 * d).toInt())
-            // מסתובבת לאט, כמו תקליט
-            ValueAnimator.ofFloat(0f, 360f).apply {
+            // מסתובבת לאט, כמו תקליט (הלוגו של האפליקציה לא מסתובב)
+            if (logo == null) ValueAnimator.ofFloat(0f, 360f).apply {
                 duration = 6000
                 repeatCount = ValueAnimator.INFINITE
                 interpolator = LinearInterpolator()
@@ -1784,8 +1794,9 @@ object LivePill {
                 setColor(purple)
             }
             clipToOutline = true
-            // אין תמונה לשיר: ריבוע בצבעים של השיר עם האות הראשונה
-            if (art != null) setImageBitmap(art) else if (!title.isNullOrBlank()) setImageBitmap(songArt(title, 64))
+            // אין תמונה לשיר: הלוגו של האפליקציה שמנגנת, ואם אין, ריבוע בצבעי השיר
+            if (art != null) setImageBitmap(art)
+            else (appLogo(s, ctl?.packageName, 64) ?: title.takeIf { !it.isNullOrBlank() }?.let { songArt(it, 64) })?.let { setImageBitmap(it) }
         }
         content.addView(img, LinearLayout.LayoutParams((20 * d).toInt(), (20 * d).toInt()).apply { marginEnd = (7 * d).toInt() })
         val line = android.text.SpannableStringBuilder().apply {
@@ -1803,7 +1814,7 @@ object LivePill {
             ctl?.let { c -> showPlayer(c) }
             Unit
         }, long = line) { ctx, _, right ->
-            right.addView(artView(ctx, art, purple, title).also { songImg = it })
+            right.addView(artView(ctx, art, purple, title, ctl?.packageName).also { songImg = it })
         }
         // בספוטיפיי התמונה של השיר החדש מגיעה רק אחרי רגע: בודקים שוב, ומחליפים כשהיא מגיעה
         if (art == null) listOf(500L, 1200L, 2200L).forEach { t ->
@@ -2038,8 +2049,11 @@ object LivePill {
         }.getOrDefault(false)
         val instant = instantNext || quiet
         main.removeCallbacks(autoClose)
-        // זכוכית-עדשה: מצלמים את מה שמאחור לפני שהגלולה מופיעה (כשכבר יש גלולה: נשארים עם התמונה הקודמת)
-        if (NotchPrefs.pillFrame(s)) Lens.capture(s, pillOnScreen = window != null) { bg?.invalidate() }
+        // זכוכית-עדשה: מצלמים את מה שמאחור לפני שהגלולה מופיעה (כשכבר יש גלולה: נשארים עם התמונה הקודמת).
+        // הגלולה נשארת שקופה עד שהצילום מוכן, אחרת היא נכנסת לצילום ונראית פעמיים (גלולה בתוך הזכוכית)
+        lensReveal = null
+        val lensWait = if (NotchPrefs.pillFrame(s) && Lens.supported() && (window == null || Lens.busy)) 170L else 0L
+        if (NotchPrefs.pillFrame(s)) Lens.capture(s, pillOnScreen = window != null) { lensReveal?.invoke(); bg?.invalidate() }
         // נמתחת מהגלולה שעל המסך: זוכרים את הגודל שלה, והיא נשארת עד שהחדשה מופיעה (בלי הבהוב)
         val from = if (growNext && !instant) bg?.let { if (it.width > 0) it.width to it.height else null } else null
         growNext = false
@@ -2147,6 +2161,14 @@ object LivePill {
                 while (i >= 0) {
                     sb.replace(i, i + 1, " · ")
                     i = sb.indexOf("\n")
+                }
+                // כותרת מודגשת (הועתק, שם האוזניות, הפנס דולק...): עד הנקודתיים או הנקודה הראשונה.
+                // טקסט קצר בלי חלוקה כולו כותרת. מי שכבר הדגיש בעצמו (הודעה, שיחה, שיר) נשאר כמו שהוא
+                if (sb.getSpans(0, sb.length, android.text.style.StyleSpan::class.java).isEmpty()) {
+                    val str = sb.toString()
+                    val cut = listOf(str.indexOf(":").let { if (it > 0) it + 1 else -1 }, str.indexOf(" · "))
+                        .filter { it > 0 }.minOrNull() ?: if (str.length <= 22) str.length else -1
+                    if (cut > 0) sb.setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, cut, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
             val col = if (longColor == Color.WHITE) Color.rgb(225, 230, 238) else longColor
@@ -2318,6 +2340,12 @@ object LivePill {
         // הגלולה הקודמת יורדת רק אחרי שהחדשה כבר על המסך, באותו גודל ומקום
         oldWindow?.let { w -> main.postDelayed({ runCatching { wm.removeView(w) } }, 32) }
         window = root
+        if (lensWait > 0) {
+            root.alpha = 0f
+            lensReveal = { lensReveal = null; root.alpha = 1f }
+            // הצילום מתעכב: מופיעה בלי לחכות, והצילום המאוחר (שכבר יכלול אותה) לא נלקח
+            main.postDelayed({ if (lensReveal != null && window === root) { Lens.cancel(); lensReveal?.invoke() } }, lensWait)
+        }
         pill = p
         bg = b
         this.body = body
@@ -2340,15 +2368,15 @@ object LivePill {
             b.pivotX = collapsedW / 2f
             b.pivotY = h / 2f
             b.scaleX = holeScale; b.scaleY = holeScale; b.alpha = 0f
-            b.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(emergeMs)
+            b.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(emergeMs).setStartDelay(lensWait)
                 .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         }
         val dripMs = if (drop) 320L else 0L
-        val dropMs = emergeMs + dripMs
+        val dropMs = emergeMs + dripMs + lensWait
         if (drop) {
             ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = dripMs
-                startDelay = emergeMs
+                startDelay = emergeMs + lensWait
                 interpolator = android.view.animation.LinearInterpolator()
                 addUpdateListener {
                     b.pivotX = collapsedW / 2f; b.pivotY = 0f
@@ -2378,7 +2406,7 @@ object LivePill {
             b.pivotY = h / 2f
             b.alpha = 1f
             b.scaleX = 0.12f; b.scaleY = 0.12f
-            b.animate().scaleX(1f).scaleY(1f).setDuration(420)
+            b.animate().scaleX(1f).scaleY(1f).setDuration(420).setStartDelay(lensWait)
                 .setInterpolator(OvershootInterpolator(2.2f)).start()
         }
         // מתיחה אלסטית: קודם לצדדים, ואם צריך גם למטה, ועוצרת עם קפיצה קטנה ועדינה
@@ -2407,8 +2435,8 @@ object LivePill {
         if (!instant && !quiet && !spring && NotchPrefs.pillFrame(s)) {
             val openMs = if (fast) 360L else if (expanded) 520L else 420L
             ValueAnimator.ofFloat(0f, 1f).apply {
-                startDelay = dropMs + openMs - 60
-                duration = 620
+                startDelay = dropMs + (openMs * 0.5f).toLong()
+                duration = 560
                 interpolator = LinearInterpolator()
                 addUpdateListener {
                     if (bg !== b) { cancel(); return@addUpdateListener }
@@ -2431,8 +2459,8 @@ object LivePill {
         val textDelay = if (from != null) 120L else 220L
         left.animate().alpha(1f).setStartDelay(textDelay * dl + dropMs).setDuration(180 * dl).start()
         right.animate().alpha(1f).setStartDelay(textDelay * dl + dropMs).setDuration(180 * dl).start()
-        body?.animate()?.alpha(1f)?.setStartDelay(340)?.setDuration(180)?.start()
-        extra?.animate()?.alpha(1f)?.setStartDelay(if (fast) 200L else 360L)?.setDuration(160)?.start()
+        body?.animate()?.alpha(1f)?.setStartDelay(340 + lensWait)?.setDuration(180)?.start()
+        extra?.animate()?.alpha(1f)?.setStartDelay((if (fast) 200L else 360L) + lensWait)?.setDuration(160)?.start()
         this.extra = extra
         if (quiet) {
             // מסך נעול: מציגים מיד, בלי לחכות לאנימציה

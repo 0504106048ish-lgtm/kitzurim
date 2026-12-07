@@ -1109,13 +1109,56 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
             }
             Actions.toast(ctx, "המספר הועתק")
         }
+        // לחיצה ארוכה: אין מספר = מדביקים מיד. יש מספר = תפריט העתק / הדבק
+        fun longPress() {
+            if (number.isEmpty()) paste() else { numMenu = true; buzz() }
+        }
+        // מזהים את המספר כבר תוך כדי הקלדה: איש קשר, ואם לא שמור, השם מ-Truecaller, מוואטסאפ או מהשיחות האחרונות
+        // (batchText בתוך המפתח: אחרי זיהוי ב-Truecaller השם מתעדכן לבד)
+        val idBusy = CallerId.batchText
+        val who = remember(digitsNow, contacts, recents, idBusy) {
+            if (digitsNow.length < 7) null else {
+                val k = digitsNow.takeLast(9)
+                fun same(n: String) = n.filter(Char::isDigit).takeLast(9) == k
+                fun real(s: String?) = s?.trim()?.takeIf { it.isNotBlank() && it.any(Char::isLetter) }
+                (contacts.firstOrNull { same(it.number) }?.name ?: real(runCatching { Calls.lookup(ctx, number)?.first }.getOrNull()))
+                    ?.let { it to false }
+                    ?: (real(CallerId.nameFor(ctx, digitsNow)) ?: real(WaPhotos.name(ctx, digitsNow))
+                        ?: real(recents.firstOrNull { same(it.number) && real(it.name) != null }?.name)
+                        ?: real(runCatching { Calls.logName(ctx, number) }.getOrNull()))?.let { it to true }
+            }
+        }
+        // השם (או "מי זה?") מעל המספר, בשורה בגובה קבוע: המספר נשאר בדיוק באותו מקום, גם כשהשם מופיע או נעלם
+        Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.BottomCenter) {
+            if (who != null) Text(
+                if (who.second) "🔎 ${who.first}" else who.first,
+                color = if (who.second) Color(0xFF64B5F6) else G,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            // מספר מלא שאף אחד עוד לא זיהה: כפתור לזהות אותו ב-Truecaller
+            else if (digitsNow.length >= 9 && unknown && CallerId.installed(ctx)) Text(
+                if (idBusy != null) "🔎 מזהה…" else "🔎 מי זה? זהה ב-${CallerId.appName(ctx)}",
+                color = Color(0xFF64B5F6),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(enabled = idBusy == null) { CallerId.identifyAll(ctx, listOf(number)) }
+                    .padding(horizontal = 12.dp, vertical = 3.dp),
+            )
+        }
         Row(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
-            // הקשה ליד המספר (לא על ספרה): הסמן חוזר לסוף. לחיצה ארוכה: תפריט העתק / הדבק
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).combinedClickable(
+            // הקשה ליד המספר (לא על ספרה): הסמן חוזר לסוף. לחיצה ארוכה: הדבקה (או תפריט העתק / הדבק)
+            // גובה קבוע: גם כשהמספר מתארך והכתב קטן, השורה לא זזה
+            modifier = Modifier.fillMaxWidth().height(52.dp).combinedClickable(
                 onClick = { cursor = -1; openPad() },
-                onLongClick = { numMenu = true; buzz() },
+                onLongClick = { longPress() },
             ),
         ) {
             // המספר נכתב משמאל לימין
@@ -1145,7 +1188,7 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                                         openPad()
                                         buzz()
                                     },
-                                    onLongPress = { numMenu = true; buzz() },
+                                    onLongPress = { longPress() },
                                 )
                             },
                         )
@@ -1173,43 +1216,8 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                 )
             }
         }
-        // מזהים את המספר כבר תוך כדי הקלדה: איש קשר, ואם לא שמור, השם מ-Truecaller, מוואטסאפ או מהשיחות האחרונות
-        // (batchText בתוך המפתח: אחרי זיהוי ב-Truecaller השם מתעדכן לבד)
-        val idBusy = CallerId.batchText
-        val who = remember(digitsNow, contacts, recents, idBusy) {
-            if (digitsNow.length < 7) null else {
-                val k = digitsNow.takeLast(9)
-                fun same(n: String) = n.filter(Char::isDigit).takeLast(9) == k
-                fun real(s: String?) = s?.trim()?.takeIf { it.isNotBlank() && it.any(Char::isLetter) }
-                (contacts.firstOrNull { same(it.number) }?.name ?: real(runCatching { Calls.lookup(ctx, number)?.first }.getOrNull()))
-                    ?.let { it to false }
-                    ?: (real(CallerId.nameFor(ctx, digitsNow)) ?: real(WaPhotos.name(ctx, digitsNow))
-                        ?: real(recents.firstOrNull { same(it.number) && real(it.name) != null }?.name)
-                        ?: real(runCatching { Calls.logName(ctx, number) }.getOrNull()))?.let { it to true }
-            }
-        }
-        // מספר מלא שאף אחד עוד לא זיהה: כפתור לזהות אותו ב-Truecaller
-        if (who == null && digitsNow.length >= 9 && unknown && CallerId.installed(ctx)) Text(
-            if (idBusy != null) "🔎 מזהה…" else "🔎 מי זה? זהה ב-${CallerId.appName(ctx)}",
-            color = Color(0xFF64B5F6),
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(enabled = idBusy == null) { CallerId.identifyAll(ctx, listOf(number)) }
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-        )
-        if (who != null) Text(
-            if (who.second) "🔎 ${who.first}" else who.first,
-            color = if (who.second) Color(0xFF64B5F6) else G,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 2.dp),
-        )
-        if (unknown) {
+        // "הוסף לאנשי קשר" בשורה בגובה קבוע: המקשים והמספר לא זזים כשהיא מופיעה
+        Box(Modifier.height(30.dp), contentAlignment = Alignment.Center) { if (unknown) {
             Text(
                 "＋ הוסף לאנשי קשר",
                 color = G,
@@ -1227,7 +1235,7 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                     }
                     .padding(horizontal = 12.dp, vertical = 4.dp),
             )
-        }
+        } }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 // הגובה של המקשים לפי frac: הם שוקעים למטה ומתעמעמים יחד עם הגלילה

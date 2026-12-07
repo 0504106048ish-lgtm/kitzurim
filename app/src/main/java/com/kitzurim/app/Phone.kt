@@ -489,14 +489,30 @@ class CallActionReceiver : BroadcastReceiver() {
 
 /**
  * חיישן הקרבה בזמן שיחה: צמוד לאוזן המסך נכבה, ומרחיקים הוא נדלק שוב.
- * עובד כל זמן שיש שיחה פעילה (לא רק כשמסך השיחה פתוח), חוץ מצלצול ורמקול
+ * עובד כל זמן שיש שיחה פעילה (לא רק כשמסך השיחה פתוח), רק כשהקול באפרכסת:
+ * לא בצלצול, לא ברמקול ולא באוזניות (בלוטוס או חוט), שאז הטלפון ביד והמסך צריך להישאר דלוק
  */
 object Proximity {
     private var lock: android.os.PowerManager.WakeLock? = null
 
+    /** הקול יוצא מהאפרכסת (ליד האוזן), לא מרמקול ולא מאוזניות */
+    private fun onEarpiece(ctx: Context): Boolean {
+        if (Calls.route != CallAudioState.ROUTE_EARPIECE) return false
+        val am = ctx.getSystemService(android.media.AudioManager::class.java) ?: return true
+        return runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                val t = am.communicationDevice?.type
+                t == null || t == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+            } else {
+                @Suppress("DEPRECATION")
+                !am.isSpeakerphoneOn && !am.isBluetoothScoOn && !am.isWiredHeadsetOn
+            }
+        }.getOrDefault(true)
+    }
+
     fun update(ctx: Context) {
         val c = Calls.main()
-        val want = c != null && Calls.state(c) != Call.STATE_RINGING && Calls.route != CallAudioState.ROUTE_SPEAKER
+        val want = c != null && Calls.state(c) != Call.STATE_RINGING && onEarpiece(ctx)
         val pm = ctx.getSystemService(android.os.PowerManager::class.java) ?: return
         if (lock == null && pm.isWakeLockLevelSupported(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
             lock = runCatching { pm.newWakeLock(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "kitzurim:ear") }.getOrNull()
@@ -504,8 +520,9 @@ object Proximity {
         val w = lock ?: return
         runCatching {
             if (want && !w.isHeld) w.acquire(3 * 60 * 60 * 1000L)
-            // משחררים רק כשהטלפון כבר לא ליד האוזן, כדי שהמסך יידלק כשמרחיקים
-            if (!want && w.isHeld) w.release(android.os.PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+            // השיחה נגמרה: משחררים רק כשהטלפון כבר לא ליד האוזן, כדי שהמסך יידלק כשמרחיקים.
+            // עבר לרמקול או לאוזניות באמצע שיחה: המסך נדלק מיד
+            if (!want && w.isHeld) w.release(if (c == null) android.os.PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY else 0)
         }
     }
 }

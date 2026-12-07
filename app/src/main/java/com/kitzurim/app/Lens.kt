@@ -32,7 +32,19 @@ object Lens {
     /** כמה פעמים התמונה התחלפה: הציור יודע לחשב מחדש */
     @Volatile var version = 0
         private set
-    private var busy = false
+    /** צילום בדרך */
+    var busy = false
+        private set
+    /** מספר הבקשה: צילום שבוטל (הגלולה כבר הופיעה בלעדיו) לא נלקח */
+    private var gen = 0
+
+    /** הגלולה הופיעה לפני שהצילום חזר: הוא כבר יכלול אותה, אז לא לוקחים אותו (זכוכית חצי שקופה במקום) */
+    fun cancel() {
+        if (!busy) return
+        gen++
+        shot = null
+        version++
+    }
 
     /** האם הגלולה תהיה זכוכית (אפשר לכבות: "מסגרת לגלולה" כבויה = שחור רגיל) */
     fun supported() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
@@ -44,10 +56,12 @@ object Lens {
     fun capture(s: AccessibilityService, pillOnScreen: Boolean, onReady: () -> Unit = {}) {
         if (!supported() || pillOnScreen || busy) return
         busy = true
+        val my = ++gen
         runCatching {
             s.takeScreenshot(Display.DEFAULT_DISPLAY, s.mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
                 override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
                     busy = false
+                    if (my != gen) { runCatching { r.hardwareBuffer.close() }; return }
                     runCatching {
                         val hw = Bitmap.wrapHardwareBuffer(r.hardwareBuffer, r.colorSpace)
                         if (hw != null) {
@@ -71,6 +85,7 @@ object Lens {
                 override fun onFailure(errorCode: Int) {
                     // אפליקציה שחוסמת צילום (בנק וכו'), או צילום מהר מדי: בלי עדשה הפעם
                     busy = false
+                    if (my != gen) return
                     if (errorCode != AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) { shot = null; version++ }
                     onReady()
                 }
