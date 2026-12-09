@@ -699,7 +699,10 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
             val shownNumber = v.number?.let { fmtPhone(it) }
             // כשאין שם (רק מספר): מציגים אותו עם קווים ומשמאל לימין, כדי ש"*8787" לא יתהפך ל"8787*"
             val numericName = v.name.none { it.isLetter() }
-            val nameText = if (numericName) fmtPhone(v.name) else v.name
+            // מספר ישראלי מוצג כמו שמכירים אותו (+972-58... -> 058-...), כדי שייכנס בשורה אחת
+            val nameText = if (numericName) fmtPhone(v.name.trim().let { if (it.startsWith("+972")) "0" + it.removePrefix("+972").trimStart('-', ' ') else it }) else v.name
+            // מספר בלי שם: תמיד בשורה אחת, ומקטינים את הגופן כשהוא ארוך (בלי שבירה באמצע המספר)
+            val shownNameSize = if (numericName && nameText.length > 12) nameSize * 12f / nameText.length else nameSize
             val nameStyle = androidx.compose.ui.text.TextStyle(textDirection = if (numericName) androidx.compose.ui.text.style.TextDirection.Ltr else androidx.compose.ui.text.style.TextDirection.Content)
             @Composable
             fun Details(align: TextAlign) {
@@ -713,7 +716,7 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                 // שיחה נכנסת: תמונה גדולה ומתחתיה השם (כמו קודם)
                 Avatar(v.name, v.photo, 118, breathing = true, acc = acc)
                 Spacer(Modifier.height(30.dp))
-                Text(nameText, color = Color.White, fontSize = nameSize.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, style = nameStyle)
+                Text(nameText, color = Color.White, fontSize = shownNameSize.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = if (numericName) 1 else 2, softWrap = !numericName, style = nameStyle)
                 Details(TextAlign.Center)
             } else {
                 // בשיחה ובחיוג: תמונה קטנה והשם באותה שורה למעלה, כדי שיהיה יותר מקום (המקלדת פתוחה: רק השם)
@@ -727,7 +730,7 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                         Avatar(v.name, v.photo, 76, breathing = false, acc = acc)
                     }
                     Column(Modifier.weight(1f, fill = false)) {
-                        Text(nameText, color = Color.White, fontSize = nameSize.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, lineHeight = (nameSize + 4).sp, style = nameStyle)
+                        Text(nameText, color = Color.White, fontSize = shownNameSize.sp, fontWeight = FontWeight.SemiBold, maxLines = if (numericName) 1 else 2, softWrap = !numericName, lineHeight = (shownNameSize + 4).sp, style = nameStyle)
                         Details(TextAlign.Start)
                     }
                 }

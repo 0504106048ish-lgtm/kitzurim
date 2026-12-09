@@ -1594,18 +1594,20 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                             }
                             listOf(kind, (if (days) timeFmt else fmt).format(Date(e.date))).filter { it.isNotBlank() }.joinToString(" · ")
                         } else null
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        val shownName = if (e.name == e.number && hl.isBlank()) fmtPhone(e.name) else e.name
+                        val nameColor = if (e.type == CallLog.Calls.MISSED_TYPE) Red else DFg
+                        val infoColor = if (e.type == CallLog.Calls.MISSED_TYPE) Red.copy(alpha = 0.8f) else Muted
+                        if (isOpen) {
+                            // פתוח: השם המלא (גם בכמה שורות), וסוג השיחה והשעה בשורה משלהם
+                            HlName(shownName, hl, color = nameColor, fontSize = 15.5.sp, maxLines = 3)
+                            if (callInfo != null) Text(callInfo, color = infoColor, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+                        } else Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f, fill = false)) {
-                                HlName(
-                                    if (e.name == e.number && hl.isBlank()) fmtPhone(e.name) else e.name,
-                                    hl,
-                                    color = if (e.type == CallLog.Calls.MISSED_TYPE) Red else DFg,
-                                    fontSize = 15.5.sp,
-                                )
+                                HlName(shownName, hl, color = nameColor, fontSize = 15.5.sp)
                             }
                             if (callInfo != null) Text(
                                 callInfo,
-                                color = if (e.type == CallLog.Calls.MISSED_TYPE) Red.copy(alpha = 0.8f) else Muted,
+                                color = infoColor,
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 softWrap = false,
@@ -1874,7 +1876,7 @@ private fun ContactActions(number: String, onCall: (String) -> Unit) {
  * (גם כשנמצא באמצע מילה או עם טעות הקלדה)
  */
 @Composable
-private fun HlName(name: String, hl: String, color: Color, fontSize: androidx.compose.ui.unit.TextUnit) {
+private fun HlName(name: String, hl: String, color: Color, fontSize: androidx.compose.ui.unit.TextUnit, maxLines: Int = 1) {
     val range = remember(name, hl) { if (hl.isBlank()) null else SmartName.matchRange(name, hl) }
     var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     val text = remember(name, range) {
@@ -1896,7 +1898,7 @@ private fun HlName(name: String, hl: String, color: Color, fontSize: androidx.co
         color = color,
         fontSize = fontSize,
         fontWeight = FontWeight.SemiBold,
-        maxLines = 1,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         onTextLayout = { layout = it },
         modifier = Modifier.drawBehind {
