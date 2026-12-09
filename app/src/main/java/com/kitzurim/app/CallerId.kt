@@ -188,6 +188,9 @@ object CallerId {
         if (notNames.any { low == it || low.startsWith("$it ") || low.endsWith(" $it") }) return false
         // טקסטים של כפתורים שמופיעים בכל מקום במשפט ("הוספה לאנשי קשר", "Add to contacts")
         if (listOf("אנשי קשר", "לאנשי", "contacts", "truecaller", "פרימיום", "premium").any { low.contains(it) }) return false
+        // הודעות של Truecaller על מכסת חיפושים ("הגעת למכסה היומית", "daily limit reached"): לא שם.
+        // גם שם כזה שכבר נשמר בעבר לא יוצג יותר, והמספר יזוהה מחדש
+        if (listOf("מכסה", "מכסת", "הגעת ל", "נסה שוב", "נסו שוב", "שדרג", "מנוי", "limit", "quota", "reached", "try again", "upgrade", "subscribe").any { low.contains(it) }) return false
         if (spamWords.any { low.contains(it) }) return false
         return true
     }

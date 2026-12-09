@@ -119,7 +119,8 @@ object PhoneBook {
 
     fun favorites(ctx: Context): List<PhoneEntry> = contacts(ctx).filter { it.starred }.distinctBy { it.name }
 
-    fun recents(ctx: Context): List<PhoneEntry> = log(ctx, null, null, 80)
+    // כל ההיסטוריה שהטלפון שומר (לא רק האחרונות). הגבלה גבוהה רק כדי שלא ייתקע ביומן ענק
+    fun recents(ctx: Context): List<PhoneEntry> = log(ctx, null, null, 3000)
 
     /** השיחות האחרונות עם מספר אחד: (סוג, זמן, משך בשניות) */
     fun withNumber(ctx: Context, number: String, max: Int = 30): List<Triple<Int, Long, Long>> {
@@ -137,7 +138,7 @@ object PhoneBook {
         return out
     }
 
-    /** כל השיחות בין שני זמנים (בשביל חיפוש לפי תאריך: מכל ההיסטוריה, לא רק 80 האחרונות) */
+    /** כל השיחות בין שני זמנים (בשביל חיפוש לפי תאריך: מכל ההיסטוריה) */
     fun between(ctx: Context, from: Long, to: Long): List<PhoneEntry> =
         log(ctx, CallLog.Calls.DATE + " >= ? AND " + CallLog.Calls.DATE + " < ?", arrayOf(from.toString(), to.toString()), 1500)
 
