@@ -389,6 +389,10 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
     val recents = remember(reload, changed) { PhoneBook.recents(ctx) }
     val contacts = remember(reload) { PhoneBook.contacts(ctx) }
     val missed = remember(recents) { recents.filter { it.type == CallLog.Calls.MISSED_TYPE } }
+    // מספר הפתיחה (מקישור / "חזור" מהתראה) נכנס למקלדת רק בפעם הראשונה.
+    // אחרי שסוגרים אותה, פתיחה חוזרת מתחילה ריקה ולא מחזירה מספר שנמחק
+    var padSeed by remember { mutableStateOf(start) }
+    androidx.compose.runtime.LaunchedEffect(keypad) { if (!keypad) padSeed = "" }
     androidx.activity.compose.BackHandler(enabled = keypad) { keypad = false }
     // חזור בלשונית אחרת (אנשי קשר, מועדפים, לא נענו): קודם חוזרים ל"אחרונות", ורק משם יוצאים
     androidx.activity.compose.BackHandler(enabled = !keypad && tab != 0) { tab = 0 }
@@ -854,7 +858,7 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                     fontSize = 14.sp,
                     modifier = Modifier.clickable { keypad = false }.padding(18.dp),
                 )
-                Box(Modifier.weight(1f)) { Keypad(start, contacts, recents, onCall) { keypad = false } }
+                Box(Modifier.weight(1f)) { Keypad(padSeed, contacts, recents, onCall) { keypad = false } }
             }
         }
     }
