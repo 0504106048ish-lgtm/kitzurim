@@ -55,6 +55,9 @@ class AutoSendService : AccessibilityService() {
         // העתקת טקסט: הגלולה מראה מה הועתק
         if (event != null) ClipWatch.onEvent(this, event)
 
+        // לחיצה על מספר טלפון שפותחת תפריט (וואטסאפ): המספר מועתק מיד
+        if (event != null) runCatching { PhoneTapCopy.onEvent(this, event) { rootInActiveWindow } }
+
         // זיהוי מתקשר: השם מהחלון של Truecaller
         if (event != null) runCatching { CallerId.onEvent(this, event) }
 
