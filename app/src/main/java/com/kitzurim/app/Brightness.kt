@@ -105,7 +105,7 @@ object Brightness {
         val w = (240 * d).toInt()
         val cx = cut.exactCenterX() + NotchPrefs.offsetX(s) * d
         val cy = cut.exactCenterY() + NotchPrefs.offsetY(s) * d
-        val v = BarView(s, hole * 0.9f + 6 * d)
+        val v = BarView(s, holeRoom(hole, d).toFloat())
         v.level = level
         val lp = NotchOverlay.params(w, h, (cx - w / 2f).toInt(), (cy - h / 2f).toInt().coerceAtLeast(0), touchable = false)
         runCatching { wm.addView(v, lp) }.onFailure { return }

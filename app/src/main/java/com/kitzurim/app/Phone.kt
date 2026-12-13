@@ -152,6 +152,13 @@ object Calls {
     /** הצלצול של השיחה הנכנסת הושתק (השיחה ממשיכה לצלצל בשקט) */
     var silenced by mutableStateOf(false)
 
+    /**
+     * שיחה נכנסת שמוצגת רק בגלולה המהבהבת (היית באפליקציה אחרת, לא בחייגן): בלי מסך שיחה מלא
+     * ובלי התראה קופצת. נגמר כשהשיחה כבר לא מצלצלת
+     */
+    @Volatile var ringPill: Call? = null
+    const val RING_KEY = "kitz-ring"
+
     fun silence(ctx: Context) {
         @Suppress("MissingPermission")
         runCatching { ctx.getSystemService(android.telecom.TelecomManager::class.java)?.silenceRinger() }
@@ -233,7 +240,22 @@ class KitzInCallService : InCallService() {
         }
     }
 
+    /** אפשר להראות את השיחה הנכנסת רק בגלולה: יש גלולה, המסך דלוק ופתוח, ולא בחייגן או במסך השיחה */
+    private fun ringInPill(): Boolean = runCatching {
+        val s = NotchOverlay.service ?: return false
+        if (!NotchPrefs.pill(s) || !NotchPrefs.pillCalls(s)) return false
+        if (DialActivity.visible || CallActivity.visible || Calls.list.size > 1) return false
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        val km = getSystemService(android.app.KeyguardManager::class.java)
+        pm?.isInteractive == true && km?.isKeyguardLocked == false
+    }.getOrDefault(false)
+
     private fun onState(call: Call) {
+        // השיחה שהייתה רק בגלולה כבר לא מצלצלת (ענית, דחית, נותקה): הגלולה המהבהבת יורדת
+        if (Calls.ringPill === call && Calls.state(call) != Call.STATE_RINGING) {
+            Calls.ringPill = null
+            LivePill.callNotificationRemoved(Calls.RING_KEY)
+        }
         if (Calls.state(call) == Call.STATE_ACTIVE && call !in Calls.answeredAt) {
             Calls.answeredAt[call] = System.currentTimeMillis()
         }
@@ -250,6 +272,21 @@ class KitzInCallService : InCallService() {
         Calls.list.add(call)
         CallerId.callSeen(Calls.number(call))
         call.registerCallback(cb)
+        // שיחה נכנסת כשאתה באפליקציה אחרת (לא בחייגן, מסך דלוק ופתוח): רק הגלולה עם השם מהבהבת,
+        // והקשה עליה פותחת למעלה את כרטיס השיחה. אם הגלולה לא הופיעה: מסך השיחה המלא, כרגיל
+        if (Calls.state(call) == Call.STATE_RINGING && ringInPill()) {
+            Calls.ringPill = call
+            LivePill.showCall(
+                Calls.RING_KEY, Calls.name(this, call),
+                CallNotif.pi(this, "decline", 2), CallNotif.pi(this, "answer", 3),
+                runCatching { Calls.photo(this, call) }.getOrNull(), expanded = false,
+            )
+            if (LivePill.ringShown(Calls.RING_KEY)) {
+                onState(call)
+                return
+            }
+            Calls.ringPill = null
+        }
         onState(call)
         // מסך השיחה בניאון
         runCatching {
@@ -264,6 +301,10 @@ class KitzInCallService : InCallService() {
 
     override fun onCallRemoved(call: Call) {
         call.unregisterCallback(cb)
+        if (Calls.ringPill === call) {
+            Calls.ringPill = null
+            LivePill.callNotificationRemoved(Calls.RING_KEY)
+        }
         Calls.list.remove(call)
         Calls.answeredAt.remove(call)
         Calls.typed.remove(call)
@@ -317,7 +358,7 @@ object CallNotif {
     private const val CH_ON = "calls_on_top"
     private const val ID = 4711
 
-    private fun pi(ctx: Context, action: String, code: Int) = PendingIntent.getBroadcast(
+    fun pi(ctx: Context, action: String, code: Int): PendingIntent = PendingIntent.getBroadcast(
         ctx, code, Intent(ctx, CallActionReceiver::class.java).setAction(action),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
@@ -352,7 +393,8 @@ object CallNotif {
             val app = ctx.applicationContext
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ update(app) }, 1300)
         }
-        val loud = ringing && !CallActivity.visible && android.os.SystemClock.elapsedRealtime() - ringSince >= 1200
+        // שיחה שמוצגת בגלולה המהבהבת: בלי התראה קופצת מעליה (הגלולה היא הסימן)
+        val loud = ringing && !CallActivity.visible && Calls.ringPill !== c && android.os.SystemClock.elapsedRealtime() - ringSince >= 1200
         // הייתה קופצת ועכשיו לא צריך: מורידים אותה (אחרת היא נשארת למעלה)
         if (lastLoud && !loud) runCatching { nm.cancel(ID) }
         lastLoud = loud

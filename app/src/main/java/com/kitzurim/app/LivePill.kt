@@ -37,6 +37,12 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
+ * המקום שמשאירים למצלמה באמצע הגלולות: צמוד ככל האפשר. המלבן שהטלפון נותן לחור גדול בהרבה
+ * מהחור שרואים (בערך 60%), אז רק קצת יותר מהחור האמיתי
+ */
+internal fun holeRoom(hole: Int, d: Float): Int = if (hole <= 0) 0 else (hole * 0.72f + 4 * d).toInt()
+
+/**
  * הגלולה החיה: הטבעת סביב המצלמה נמתחת לצדדים (עם קפיצה קטנה בסוף, כמו גומי)
  * ומראה פרטים: הודעה, שיחה, זמן שיחה, שיר, טעינה.
  * התוכן מחולק לשני צדדים, ובאמצע רווח בדיוק ברוחב החור, כדי ששום דבר לא יוסתר מאחורי המצלמה.
@@ -112,7 +118,7 @@ object LivePill {
         val msgText = text.replace('\n', ' ').trim()
         val c = NotchOverlay.cutout(s)
         val hole = max(c.width(), c.height())
-        val maxSide = (s.resources.displayMetrics.widthPixels - 2 * NotchPrefs.pillMargin(s) * d - (hole * 0.9f + 6 * d) - 2 * 12 * d) / 2 - 10 * d
+        val maxSide = (s.resources.displayMetrics.widthPixels - 2 * NotchPrefs.pillMargin(s) * d - holeRoom(hole, d) - 2 * 12 * d) / 2 - 10 * d
         val paint = android.text.TextPaint().apply { textSize = 12.5f * s.resources.displayMetrics.scaledDensity }
         // "דני: ההודעה" כשורה אחת: מתחלקת בין מילים לשני צידי החור באופן מאוזן (בלי חצי ריק),
         // ואם היא ארוכה מדי לשני הצדדים, זזה פעם אחת עד הסוף. העיגול עם האות בקצה הימני
@@ -387,13 +393,15 @@ object LivePill {
         fun doAnswer() { runCatching { answer?.send() }; onOutside = null; hide() }
         fun doDecline() { runCatching { decline?.send() }; onOutside = null; hide() }
         if (!expanded) {
-            // השורה הקטנה: מימין מי מתקשר ("מצלצל"), משמאל דחה וענה. הקשה עליה פותחת שוב את הכרטיס
+            // גלולה עם השם שמהבהבת (מסגרת ירוקה שנדלקת ונכבית), כדי שתשים לב לשיחה.
+            // הקשה עליה פותחת למעלה את כרטיס השיחה (תמונה, שם, ענה ודחה), והאפליקציה שהיית בה נשארת מתחת
             onOutside = null
-            show("call", 320, blue, null, onTap = { ringArgs?.invoke() }) { ctx, left, right ->
-                left.addView(thinBtn(ctx, R.drawable.ic_c_close, red, true) { doDecline() })
-                left.addView(thinBtn(ctx, R.drawable.ic_c_phone, Color.rgb(42, 212, 154), true) { doAnswer() })
-                right.addView(twoLines(ctx, name, "מצלצל", blue))
+            val ringGreen = Color.rgb(42, 212, 154)
+            show("call", 320, ringGreen, null, onTap = { ringArgs?.invoke() }) { ctx, left, right ->
+                left.addView(label(ctx, "שיחה נכנסת", 11.5f, Color.argb(200, 255, 255, 255)))
+                right.addView(label(ctx, "📞 $name", 12.5f, Color.WHITE, bold = true))
             }
+            blinkRing(ringGreen)
             return
         }
         // הכרטיס: מתחת לשורה של השם, שני כפתורים גדולים בצורת גלולה (דחה / ענה) עם סמל ומילה
@@ -445,6 +453,28 @@ object LivePill {
         }
         main.postDelayed(foldCall, 5000)
     }
+
+    /** המסגרת של גלולת השיחה הנכנסת מהבהבת, עד שהגלולה מתחלפת (ענית, דחית, נפתח הכרטיס) */
+    private fun blinkRing(color: Int) {
+        val v = bg ?: return
+        val g = v.background as? GlassDrawable ?: return
+        val d = v.resources.displayMetrics.density
+        ValueAnimator.ofFloat(1f, 0.15f).apply {
+            duration = 550
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener { a ->
+                if (bg !== v || kind != "call") { a.cancel(); return@addUpdateListener }
+                val f = a.animatedValue as Float
+                g.setStroke((2f * d).toInt(), Color.argb((255 * f).toInt(), Color.red(color), Color.green(color), Color.blue(color)))
+                g.invalidateSelf()
+            }
+            start()
+        }
+    }
+
+    /** גלולת השיחה הנכנסת מוצגת עכשיו (אם לא, מסך השיחה נפתח כרגיל) */
+    fun ringShown(key: String): Boolean = kind == "call" && callKey == key && window != null
 
     fun callNotificationRemoved(key: String) {
         if (key == callKey) {
@@ -726,7 +756,7 @@ object LivePill {
             android.text.TextPaint().apply { textSize = 12f * s.resources.displayMetrics.scaledDensity; isFakeBoldText = true }.measureText(it)
         } ?: 0f else 0f
         val sideW = if (withTime) max(40 * d, nameW + 26 * d) else 22 * d
-        var endW = hole + 4 * d + 2 * sideW + 10 * d
+        var endW = holeRoom(hole, d) + 2 * sideW + 10 * d
         val green = NotchPrefs.tint(NotchOverlay.service, "call", Color.rgb(42, 212, 154))
 
         // משמאל לימין: אחרת בעברית המיקום נמדד מצד ימין והמסגרת עפה לפינה במקום לחור
@@ -2184,7 +2214,8 @@ object LivePill {
         // הרווח באמצע: קצת יותר מהחור עצמו (המלבן שהטלפון נותן לחור גדול מהחור שרואים), כדי שהטקסט יהיה צמוד אליו
         // (קצת יותר רחב מבעבר: אצל חלק מהטלפונים המלבן מדויק, ואותיות נכנסו מתחת למצלמה)
         // הודעה בינונית שמתחלקת לשני צידי החור: אותיות נכנסו מתחת למצלמה, אז רווח ברוחב החור המלא ועוד קצת (כמו בטקסט שזז)
-        val gapW = if (tight) hole + (4 * d).toInt() else (hole + 10 * d).toInt()
+        // צמוד לחור ככל האפשר (בכל הגלולות). הודעה בינונית כבר לא נחתכת: היא זזה הלוך וחזור מתחת לחור
+        val gapW = holeRoom(hole, d)
         // גלולת השיחה הקטנה: צמודה ככל האפשר (רק שניות וסמל)
         val compact = newKind == "incall" || newKind == "nav" || newKind == "musicLive"
         val padW = ((if (compact) 5 else 12) * d).toInt()
@@ -2282,7 +2313,10 @@ object LivePill {
                 left.addView(label(s, flat, 12.5f, col).apply { textDirection = View.TEXT_DIRECTION_RTL })
                 right.gravity = Gravity.START or Gravity.CENTER_VERTICAL
             } else {
-                if (parts != null) {
+                // הודעה בינונית (נכנסת בשני צידי החור): לא מתחלקת סביב החור, אלא זזה הלוך וחזור מתחתיו,
+                // כך שגם מה שנופל על המצלמה נראה. קצרה וארוכה: כמו קודם
+                val medium = parts != null && lead != null && longBody != null
+                if (parts != null && !medium) {
                     val first = label(s, parts.first, 12.5f, col)
                     val rest = label(s, parts.second, 12.5f, col)
                     if (heb) {
@@ -2313,7 +2347,7 @@ object LivePill {
                         right.addView(nameV, 0, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (5 * d).toInt() })
                         android.text.SpannableStringBuilder(longBody.toString().replace('\n', ' ').trim())
                     } else flat
-                    longMarquee = MarqueeText(s, moving, 12.5f, col)
+                    longMarquee = MarqueeText(s, moving, 12.5f, col).apply { pingPong = medium }
                     // לכל הרוחב: גם כשהטקסט לא ארוך מספיק כדי לזוז, הוא מתחלק שווה משני צידי המצלמה (ולא נצמד לצד אחד)
                     left.addView(longMarquee, LinearLayout.LayoutParams(-1, -2).apply { marginEnd = (4 * d).toInt() })
                 }
@@ -3193,8 +3227,14 @@ class MarqueeText(ctx: Context, raw: CharSequence, sp: Float, color: Int) : View
     // החור של המצלמה: הטקסט "קופץ" מעליו (רווח במקום החור), כך ששום אות לא מוסתרת מאחוריו
     private val holeGap: Int = run {
         val s = NotchOverlay.service
-        if (s == null) 0 else (max(NotchOverlay.cutout(s).width(), NotchOverlay.cutout(s).height()) + 12 * d).toInt()
+        if (s == null) 0 else holeRoom(max(NotchOverlay.cutout(s).width(), NotchOverlay.cutout(s).height()), d)
     }
+
+    /**
+     * הלוך וחזור (הודעה בינונית): הטקסט רציף (בלי רווח בשביל החור), וזז לאט לצד אחד, עוצר רגע וחוזר,
+     * שוב ושוב. כל מילה שנופלת מתחת לחור יוצאת ממנו בתנועה. טווח התנועה: מה שלא נכנס, ועוד רוחב החור
+     */
+    var pingPong = false
     private var gapL = -1f // איפה מתחיל הרווח (בתוך הטקסט הזה), או -1 אם החור לא נופל עליו
     private var gap = 0f
 
@@ -3212,7 +3252,14 @@ class MarqueeText(ctx: Context, raw: CharSequence, sp: Float, color: Int) : View
     }
 
     /** כמה זמן כל התנועה לוקחת (כדי שהגלולה תיסגר רק אחרי שקראו הכול) */
+    /** הלוך וחזור: כמה זמן התנועה לכל כיוון, וכמה עוצרים בכל קצה */
+    private fun pingTravel(width: Int) = max(textW - width, 0) + holeGap
+    private fun pingMoveMs(width: Int) = max(700L, moveMs(pingTravel(width).toFloat()))
+    private val pingHoldMs = 700L
+
     fun durationMs(width: Int): Long {
+        // הלוך וחזור: הלוך, חזור ועוד פעם הלוך, ואז נסגרת
+        if (pingPong) return 400L + 3 * (pingMoveMs(width) + 2 * pingHoldMs)
         val extra = textW - (width - gap)
         // טקסט שלא ארוך: זמן לתנועה הקטנה הצידה וחזרה (אם החור עליו)
         return if (extra <= 0) 2200L else 400L + moveMs(extra)
@@ -3239,6 +3286,39 @@ class MarqueeText(ctx: Context, raw: CharSequence, sp: Float, color: Int) : View
         anim?.cancel()
         gap = 0f
         gapL = -1f
+        if (pingPong && holeGap > 0) {
+            // מתחילים מתחילת ההודעה (בעברית מימין), זזים עד הצד השני, עוצרים וחוזרים
+            val travel = pingTravel(w).toFloat()
+            val mid = (w - textW) / 2f
+            val startAt = if (heb) mid - travel / 2f else mid + travel / 2f
+            val endAt = if (heb) mid + travel / 2f else mid - travel / 2f
+            offset = startAt
+            invalidate()
+            val move = pingMoveMs(w)
+            val total = move + 2 * pingHoldMs
+            val holdF = pingHoldMs.toFloat() / total
+            val ease = android.view.animation.AccelerateDecelerateInterpolator()
+            anim = ValueAnimator.ofFloat(startAt, endAt).apply {
+                startDelay = 400
+                duration = total
+                // עוצרים רגע בכל קצה, ובאמצע תנועה רכה
+                interpolator = android.animation.TimeInterpolator { t ->
+                    when {
+                        t <= holdF -> 0f
+                        t >= 1f - holdF -> 1f
+                        else -> ease.getInterpolation((t - holdF) / (1f - 2 * holdF))
+                    }
+                }
+                repeatMode = ValueAnimator.REVERSE
+                repeatCount = ValueAnimator.INFINITE
+                addUpdateListener {
+                    offset = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+            return
+        }
         val s = NotchOverlay.service
         var hx = -1f
         if (s != null && holeGap > 0) {

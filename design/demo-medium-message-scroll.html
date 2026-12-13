@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>הודעה בינונית שזזה ליד החור</title>
+<style>
+  :root { --bg:#0b0d12; --card:#151922; --text:#e9edf5; --muted:#8b94a7; --g:#2ad49a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui, "Segoe UI", Arial, sans-serif; padding:16px; }
+  h1 { font-size:21px; margin:0 0 4px; }
+  p.sub { color:var(--muted); margin:0 0 16px; font-size:14px; max-width:760px; line-height:1.55; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:16px; max-width:1120px; }
+  .card { background:var(--card); border-radius:20px; padding:14px; }
+  .card.bad { outline:1.5px dashed #ff6b6b55; }
+  .card h2 { font-size:16px; margin:0 0 4px; }
+  .why { color:var(--muted); font-size:13px; margin:0 0 12px; line-height:1.5; min-height:40px; }
+  .screen { position:relative; width:320px; height:120px; margin:0 auto; border-radius:28px 28px 0 0; border:7px solid #000; border-bottom:none; background:linear-gradient(#1b2030, #0b0d12); overflow:hidden; }
+  .pill { position:absolute; top:6px; left:50%; transform:translateX(-50%); width:290px; height:34px; border-radius:17px; background:#000; display:flex; align-items:center; padding:0 10px; gap:8px; font-size:13.5px; }
+  .hole { position:absolute; top:8px; left:50%; transform:translateX(-50%); width:22px; height:22px; border-radius:50%; background:radial-gradient(circle at 40% 40%, #333 0, #0a0a0a 45%, #000 70%); box-shadow:0 0 0 2px #000; z-index:5; }
+  .clip { position:relative; height:100%; overflow:hidden; flex:1; -webkit-mask-image:linear-gradient(to left, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%); }
+  .clip span { position:absolute; right:0; top:50%; white-space:nowrap; transform:translateY(-50%); will-change:transform; }
+  .ic { width:20px; height:20px; border-radius:6px; background:#25d366; display:flex; align-items:center; justify-content:center; font-size:12px; flex:none; }
+  .who { font-weight:700; color:#fff; flex:none; }
+  .gap { width:40px; flex:none; }
+  .ctrl { text-align:center; margin-top:14px; }
+  .ctrl button { background:#232937; color:var(--text); border:0; border-radius:12px; padding:7px 14px; font:inherit; font-size:13px; cursor:pointer; margin:0 3px; }
+  .ctrl button.on { background:var(--g); color:#04261a; }
+</style>
+</head>
+<body>
+<h1>הודעה בינונית ליד החור: שתזוז במקום שתסתתר</h1>
+<p class="sub">היום ההודעה עומדת במקום, וחלק ממנה נופל בדיוק על המצלמה. בכל האפשרויות למטה הטקסט זז מצד לצד, כך שכל מילה עוברת את החור ונראית. אפשר להחליף הודעה בכפתורים.</p>
+<div class="ctrl" style="margin:0 0 16px">
+  <button class="on" data-m="0">הודעה בינונית</button>
+  <button data-m="1">הודעה קצרה</button>
+  <button data-m="2">הודעה ארוכה</button>
+</div>
+<div class="grid">
+  <div class="card bad">
+    <h2>היום (הבעיה)</h2>
+    <p class="why">הטקסט עומד, והמילים שמתחת למצלמה לא נראות.</p>
+    <div class="screen"><div class="pill"><span class="ic">💬</span><div class="clip" data-mode="static"><span></span></div></div><div class="hole"></div></div>
+  </div>
+  <div class="card">
+    <h2>א. רץ ברצף (כמו שלט חדשות)</h2>
+    <p class="why">הטקסט נע כל הזמן מצד לצד וחוזר מההתחלה. עובר מתחת לחור וממשיך.</p>
+    <div class="screen"><div class="pill"><span class="ic">💬</span><div class="clip" data-mode="ticker"><span></span></div></div><div class="hole"></div></div>
+  </div>
+  <div class="card">
+    <h2>ב. הלוך וחזור</h2>
+    <p class="why">מתחיל בתחילת ההודעה, זז לאט עד הסוף, עוצר רגע וחוזר. רגוע יותר לעין.</p>
+    <div class="screen"><div class="pill"><span class="ic">💬</span><div class="clip" data-mode="pingpong"><span></span></div></div><div class="hole"></div></div>
+  </div>
+  <div class="card">
+    <h2>ג. השם מימין, ההודעה זזה משמאל</h2>
+    <p class="why">השולח עומד בצד ימין של החור, וההודעה רצה רק בצד שמאל. שום דבר לא עובר מתחת למצלמה.</p>
+    <div class="screen"><div class="pill"><span class="ic">💬</span><span class="who">משה</span><span class="gap"></span><div class="clip" data-mode="side"><span></span></div></div><div class="hole" style="left:calc(50% + 10px)"></div></div>
+  </div>
+</div>
+<script>
+const MSG = [
+  'משה: אני מגיע בעוד רבע שעה, תשאיר לי חניה ליד הבניין',
+  'משה: בדרך',
+  'משה: שמע, דיברתי עם רוני על העבודה של מחר, הוא אמר שהוא יכול להגיע רק אחרי שתיים, אז אולי נדחה לרביעי?'
+];
+let m = 0;
+const clips = [...document.querySelectorAll('.clip')];
+function setText(){
+  clips.forEach(c => {
+    let t = MSG[m];
+    if (c.dataset.mode === 'side') t = t.replace(/^משה: /, '');
+    const s = c.querySelector('span');
+    if (c.dataset.mode === 'ticker') s.innerHTML = `${t}<span style="position:static;display:inline-block;width:60px;transform:none"></span>${t}`;
+    else s.textContent = t;
+    c._t0 = performance.now();
+  });
+}
+document.querySelectorAll('.ctrl button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.ctrl button').forEach(x => x.classList.toggle('on', x === b));
+  m = +b.dataset.m; setText();
+});
+const SPEED = 38; // px per second
+function frame(now){
+  clips.forEach(c => {
+    const s = c.querySelector('span'), W = c.clientWidth;
+    const mode = c.dataset.mode;
+    let x = 0;
+    if (mode === 'ticker') {
+      const one = (s.scrollWidth - 60) / 2 + 60;
+      const full = (s.scrollWidth - 60) / 2;
+      if (full > W) { const t = (now - c._t0) / 1000; x = (t * SPEED) % one; }
+      else s.textContent = MSG[m];
+    } else if (mode === 'pingpong' || mode === 'side') {
+      const over = s.scrollWidth - W;
+      if (over > 0) {
+        const move = over / SPEED, wait = 1.2, cyc = 2 * (move + wait);
+        let t = ((now - c._t0) / 1000) % cyc;
+        if (t < wait) x = 0;
+        else if (t < wait + move) x = (t - wait) * SPEED;
+        else if (t < 2 * wait + move) x = over;
+        else x = over - (t - 2 * wait - move) * SPEED;
+      }
+    }
+    s.style.transform = `translate(${x}px, -50%)`;
+  });
+  requestAnimationFrame(frame);
+}
+setText();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

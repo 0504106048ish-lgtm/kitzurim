@@ -188,6 +188,11 @@ class CallActivity : ComponentActivity() {
         if (window.attributes.alpha != 1f) window.attributes = window.attributes.apply { alpha = 1f }
         if (preview) return
         visible = true
+        // נפתח מסך השיחה המלא (למשל מההתראה): הגלולה המהבהבת כבר לא צריכה להופיע
+        if (Calls.ringPill != null) {
+            Calls.ringPill = null
+            LivePill.callNotificationRemoved(Calls.RING_KEY)
+        }
         LivePill.callEnded() // בזמן שהמסך הזה פתוח לא צריך את הגלולה
         updateProximity()
         // המסך הגדול פתוח: ההתראה של השיחה נכנסת בשקט (בלי שורה קופצת למעלה)

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>לחיצה על איש בהיסטוריית החיפוש</title>
+<style>
+  :root { --bg:#0b0d12; --card:#151922; --text:#e9edf5; --muted:#8b94a7; --g:#2ad49a; --surf:#1c212b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui, "Segoe UI", Arial, sans-serif; padding:16px; }
+  h1 { font-size:21px; margin:0 0 4px; }
+  p.sub { color:var(--muted); margin:0 0 16px; font-size:14px; max-width:700px; line-height:1.55; }
+  .phone { position:relative; width:320px; height:600px; margin:0 auto; border-radius:34px; overflow:hidden; border:7px solid #000; background:var(--bg); padding:34px 0 0; }
+  .search { margin:0 12px; height:48px; border-radius:18px; background:var(--surf); border:1.5px solid var(--g); display:flex; align-items:center; padding:0 14px; gap:10px; font-size:15px; }
+  .search .q { flex:1; }
+  .search .back { color:var(--g); cursor:pointer; font-size:18px; display:none; }
+  .lbl { color:var(--muted); font-size:12px; font-weight:700; margin:16px 18px 8px; display:flex; justify-content:space-between; }
+  .lbl a { color:var(--g); font-weight:600; cursor:pointer; }
+  .row { display:flex; align-items:center; gap:12px; padding:11px 18px; cursor:pointer; }
+  .row:hover { background:rgba(255,255,255,.04); }
+  .row .ic { color:var(--muted); font-size:16px; width:20px; text-align:center; }
+  .row .t { flex:1; font-size:15px; }
+  .row .x { color:var(--muted); font-size:13px; padding:4px; }
+  .avs { display:flex; gap:12px; padding:0 14px; }
+  .av { display:flex; flex-direction:column; align-items:center; gap:5px; font-size:12px; width:50px; cursor:pointer; }
+  .av i, .big i { width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-style:normal; font-weight:800; font-size:19px; color:#04261a; }
+  .res { display:none; }
+  .person { margin:14px 12px 0; background:var(--surf); border-radius:20px; padding:14px; animation:pop .22s ease-out; }
+  @keyframes pop { from { transform:scale(.94); opacity:0; } }
+  .big { display:flex; align-items:center; gap:12px; }
+  .big b { font-size:18px; }
+  .big small { display:block; color:var(--muted); font-size:12px; margin-top:2px; }
+  .num { display:flex; align-items:center; gap:10px; padding:12px 4px 4px; border-top:1px solid rgba(255,255,255,.07); margin-top:12px; }
+  .num + .num { margin-top:0; }
+  .num .n { flex:1; direction:ltr; text-align:right; font-size:16px; }
+  .num .n small { display:block; direction:rtl; color:var(--muted); font-size:11.5px; }
+  .btn { width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:17px; }
+  .call { background:var(--g); color:#04261a; }
+  .wa { background:#1f3b2e; color:#5ee08a; }
+  .more { color:var(--muted); font-size:12.5px; margin:12px 18px; }
+  .toast { position:absolute; bottom:24px; left:50%; transform:translateX(-50%); background:#2a303c; padding:9px 16px; border-radius:14px; font-size:13px; opacity:0; transition:opacity .2s; white-space:nowrap; }
+  .toast.on { opacity:1; }
+</style>
+</head>
+<body>
+<h1>לחיצה על עיגול של איש קשר</h1>
+<p class="sub">אפשרות ג׳. לוחצים על עיגול: השם נכתב בחיפוש, והאיש מופיע ככרטיס עם כל המספרים שלו. ליד כל מספר יש חיוג ווואטסאפ. ← בחיפוש מחזיר להיסטוריה. לחיצה על חיפוש כתוב (למשל "אינסטלטור") מריצה אותו שוב. נסו ללחוץ.</p>
+<div class="phone">
+  <div class="search"><span>🔍</span><span class="q" id="q"></span><span class="back" id="back">✕</span></div>
+  <div id="hist">
+    <div class="lbl"><span>חיפשת לאחרונה</span><a>נקה הכל</a></div>
+    <div class="avs" id="avs"></div>
+    <div class="row" style="margin-top:6px" data-s="אינסטלטור"><span class="ic">🕘</span><span class="t">אינסטלטור</span><span class="x">✕</span></div>
+    <div class="row" data-s="052-77"><span class="ic">🕘</span><span class="t">052-77</span><span class="x">✕</span></div>
+  </div>
+  <div class="res" id="res"></div>
+  <div class="toast" id="toast"></div>
+</div>
+<script>
+const P = {
+  'משה': { c:'#2ad49a', full:'משה לוי', sub:'חבר', nums:[['052-7734120','נייד'],['03-6411290','בית']] },
+  'רוני': { c:'#7cc6ff', full:'רוני אינסטלציה', sub:'עסק', nums:[['054-2290871','נייד']] },
+  'אמא': { c:'#ffc56b', full:'אמא', sub:'מועדף', nums:[['050-6612009','נייד'],['08-9412337','בית']] },
+  'יוסי': { c:'#c9a8ff', full:'יוסי עבודה', sub:'עבודה', nums:[['053-4480112','נייד']] },
+  'ביטוח': { c:'#ff8a95', full:'ביטוח לאומי', sub:'מוקד', nums:[['*6050','מוקד']] },
+};
+const $ = id => document.getElementById(id);
+$('avs').innerHTML = Object.entries(P).map(([k,p]) => `<div class="av" data-k="${k}"><i style="background:${p.c}">${k[0]}</i>${k}</div>`).join('');
+function toast(t){ const e=$('toast'); e.textContent=t; e.classList.add('on'); setTimeout(()=>e.classList.remove('on'),1400); }
+function card(p){
+  return `<div class="person"><div class="big"><i style="background:${p.c}">${p.full[0]}</i><div><b>${p.full}</b><small>${p.sub}</small></div></div>`+
+    p.nums.map(([n,t]) => `<div class="num"><span class="n">${n}<small>${t}</small></span><span class="btn wa" data-a="וואטסאפ ל${p.full}">💬</span><span class="btn call" data-a="מחייג ל${p.full} · ${n}">📞</span></div>`).join('')+`</div>`;
+}
+function show(q, html){ $('q').textContent=q; $('back').style.display='block'; $('hist').style.display='none'; $('res').style.display='block'; $('res').innerHTML=html; }
+function home(){ $('q').textContent=''; $('back').style.display='none'; $('hist').style.display='block'; $('res').style.display='none'; }
+document.addEventListener('click', e => {
+  const x = e.target.closest('.x'); if (x) { x.closest('.row').remove(); return; }
+  const av = e.target.closest('.av'); if (av) { show(av.dataset.k, card(P[av.dataset.k])); return; }
+  const row = e.target.closest('.row[data-s]');
+  if (row) { const s=row.dataset.s;
+    show(s, s==='אינסטלטור' ? card(P['רוני']) : card(P['משה']) + `<div class="more">ועוד 2 תוצאות…</div>`); return; }
+  const b = e.target.closest('.btn'); if (b) { toast(b.dataset.a); return; }
+  if (e.target.id==='back') home();
+  if (e.target.closest('.lbl a')) { $('avs').innerHTML=''; document.querySelectorAll('#hist .row').forEach(r=>r.remove()); }
+});
+</script>
+</body>
+</html>

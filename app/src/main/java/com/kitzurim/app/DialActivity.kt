@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,6 +88,42 @@ import java.util.Locale
 
 /** איש קשר או מספר מהיסטוריה */
 data class PhoneEntry(val name: String, val number: String, val starred: Boolean = false, val type: Int = 0, val date: Long = 0)
+
+/** היסטוריית החיפוש בחייגן: אנשים שפתחת מתוך חיפוש (עיגולים), והחיפושים עצמם */
+object DialHist {
+    private const val SEP = "\u001F"
+    private fun sp(c: Context) = c.getSharedPreferences("dial_hist", Context.MODE_PRIVATE)
+    private fun k(n: String) = n.filter(Char::isDigit).takeLast(9).ifEmpty { n }
+    private fun clean(s: String) = s.replace('\n', ' ').replace(SEP, " ").trim()
+
+    /** שם ומספר, מהאחרון לראשון */
+    fun people(c: Context): List<Pair<String, String>> =
+        (sp(c).getString("people", "") ?: "").split("\n").filter { it.contains(SEP) }
+            .map { it.substringBefore(SEP) to it.substringAfter(SEP) }
+
+    fun searches(c: Context): List<String> = (sp(c).getString("q", "") ?: "").split("\n").filter { it.isNotBlank() }
+
+    private fun savePeople(c: Context, l: List<Pair<String, String>>) =
+        sp(c).edit().putString("people", l.take(10).joinToString("\n") { "${clean(it.first)}$SEP${clean(it.second)}" }).apply()
+
+    fun addPerson(c: Context, name: String, number: String) {
+        if (number.isBlank()) return
+        savePeople(c, listOf(name to number) + people(c).filter { k(it.second) != k(number) })
+    }
+
+    fun removePerson(c: Context, number: String) = savePeople(c, people(c).filter { k(it.second) != k(number) })
+
+    fun addSearch(c: Context, q: String) {
+        val t = clean(q)
+        if (t.length < 2) return
+        sp(c).edit().putString("q", (listOf(t) + searches(c).filter { !it.equals(t, true) }).take(6).joinToString("\n")).apply()
+    }
+
+    fun removeSearch(c: Context, q: String) =
+        sp(c).edit().putString("q", searches(c).filter { it != q }.joinToString("\n")).apply()
+
+    fun clear(c: Context) = sp(c).edit().clear().apply()
+}
 
 /** קריאת אנשי קשר והיסטוריית שיחות (רק אם יש הרשאה) */
 object PhoneBook {
@@ -292,8 +329,14 @@ class DialActivity : ComponentActivity() {
         return true
     }
 
+    override fun onPause() {
+        visible = false
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        visible = true
         // שינית בהגדרות בהיר / כהה: החייגן מתחלף
         if (ui && DialTheme.light(this) != dialLight) { recreate(); return }
         reload++
@@ -358,6 +401,8 @@ class DialActivity : ComponentActivity() {
         const val EXTRA_WA = "wa_number"
         const val EXTRA_REMIND = "remind_number"
         const val EXTRA_KEYPAD = "open_keypad"
+        /** החייגן פתוח מולך עכשיו (אז שיחה נכנסת פותחת את מסך השיחה המלא, ולא רק את הגלולה) */
+        @Volatile var visible = false
     }
 }
 
@@ -396,6 +441,10 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
     var tab by remember { mutableIntStateOf(0) }
     var keypad by remember { mutableStateOf(start.isNotEmpty() || openPad) }
     var q by remember { mutableStateOf("") }
+    // היסטוריית החיפוש (נטענת מחדש כשמשהו בה משתנה)
+    var histV by remember { mutableIntStateOf(0) }
+    // נגיעה בעיגול של איש מההיסטוריה: מראים רק אותו, פתוח כמו כרטיס בשיחות אחרונות
+    var pick by remember { mutableStateOf<PhoneEntry?>(null) }
     // אחרי מחיקת שיחה: טוענים את הרשימה מחדש
     var changed by remember { mutableIntStateOf(0) }
     val recents = remember(reload, changed) { PhoneBook.recents(ctx) }
@@ -411,6 +460,8 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
     // חזור בזמן חיפוש: מבטל את החיפוש (ולא יוצא מהאפליקציה)
     val backFocus = androidx.compose.ui.platform.LocalFocusManager.current
     androidx.activity.compose.BackHandler(enabled = !keypad && q.isNotEmpty()) {
+        if (pick?.name != q) DialHist.addSearch(ctx, q)
+        histV++
         q = ""
         backFocus.clearFocus()
     }
@@ -612,6 +663,16 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                 // בולטת: רקע בהיר יותר ומסגרת, שנצבעת ירוק כשכותבים; ✕ מנקה
                 var searchFocused by remember { mutableStateOf(false) }
                 val active = searchFocused || q.isNotEmpty()
+                // היסטוריית החיפוש פתוחה: נפתחת כשנוגעים בחיפוש הריק, ונשארת גם כשהמקלדת יורדת
+                // (כדי שהנגיעה בעיגול או בחיפוש לא תעלים אותה). נסגרת כשכותבים, או ב"חזור"
+                var histOn by remember { mutableStateOf(false) }
+                androidx.compose.runtime.LaunchedEffect(q, searchFocused) {
+                    if (q.isNotEmpty()) histOn = false else if (searchFocused) histOn = true
+                }
+                androidx.activity.compose.BackHandler(enabled = histOn && q.isEmpty() && !keypad) {
+                    histOn = false
+                    focus.clearFocus()
+                }
                 // מחפשים: הכותרת מתקפלת והחיפוש עולה עד למעלה (לא נשאר באמצע המסך)
                 androidx.compose.runtime.LaunchedEffect(active) {
                     if (active && headPx > 0.5f) androidx.compose.animation.core.animate(headPx, 0f,
@@ -659,7 +720,7 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                         "✕",
                         color = DFg.copy(alpha = 0.8f),
                         fontSize = 16.sp,
-                        modifier = Modifier.clip(CircleShape).clickable { q = "" }.padding(10.dp),
+                        modifier = Modifier.clip(CircleShape).clickable { if (pick?.name != q) DialHist.addSearch(ctx, q); histV++; q = "" }.padding(10.dp),
                     )
                 }
                 }
@@ -698,7 +759,9 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                 // חיפוש: תמיד בכל מקום, לא רק בלשונית הפתוחה. קודם שיחות אחרונות, ואחר כך אנשי קשר.
                 // שם, מספר, וגם ספרות לפי האותיות שעל המקשים (כמו במקלדת)
                 val searching = q.isNotBlank()
-                val shown = if (!searching) base else remember(q, contacts, recents) {
+                // נבחר איש מההיסטוריה (והחיפוש עוד מראה את השם שלו): רק הוא, פתוח
+                val picked = pick?.takeIf { searching && q == it.name }
+                val shown = if (!searching) base else if (picked != null) listOf(picked) else remember(q, contacts, recents) {
                     val digits = q.filter { it.isDigit() }
                     val onlyDigits = q.trim().all { it.isDigit() || it == '-' || it == ' ' || it == '+' }
                     // שם: גם באמצע מילה ובשם שני ("יהו" מוצא את אליהו), ואחר כך גם עם טעות הקלדה אחת ("מיכאך" = מיכאל)
@@ -791,11 +854,43 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                 }
                 // הרשימה (עם הלשוניות בראשה) מתחילה מתחת לחיפוש, ובגלילה עוברת מתחתיו
                 var searchH by remember { mutableIntStateOf(0) }
+                // נגעו בחיפוש ועוד לא כתבו: היסטוריית החיפוש (אנשים שחיפשת, ומתחת החיפושים)
+                val histPeople = remember(histV) { DialHist.people(ctx) }
+                val histQ = remember(histV) { DialHist.searches(ctx) }
+                val showHist = histOn && q.isEmpty() && (histPeople.isNotEmpty() || histQ.isNotEmpty())
                 Box(Modifier.weight(1f)) {
                     EntryList(
                         shown, empty, showTime = searching || tab == 0 || tab == 3, recents = recents, onCall = onCall, onChanged = { changed++ },
                         days = !searching && (tab == 0 || tab == 3), hl = if (searching) splitDate(q)?.second ?: q else "",
-                        header = { tabsRow(); idButton() },
+                        openFirst = picked != null,
+                        // פתחו תוצאה מתוך חיפוש: נשמרים האיש והחיפוש
+                        onOpen = { e ->
+                            if (searching) {
+                                DialHist.addPerson(ctx, e.name, e.number)
+                                if (picked == null) DialHist.addSearch(ctx, q)
+                                histV++
+                            }
+                        },
+                        header = {
+                            if (showHist) SearchHistory(
+                                histPeople, histQ,
+                                onPerson = { (name, number) ->
+                                    fun k(n: String) = n.filter(Char::isDigit).takeLast(9)
+                                    val e = recents.firstOrNull { k(it.number) == k(number) }?.let { r -> if (r.name == r.number) r.copy(name = name) else r }
+                                        ?: contacts.firstOrNull { k(it.number) == k(number) }
+                                        ?: PhoneEntry(name, number)
+                                    DialHist.addPerson(ctx, e.name, e.number)
+                                    histV++
+                                    pick = e
+                                    q = e.name
+                                    focus.clearFocus()
+                                },
+                                onSearch = { s -> pick = null; q = s; focus.clearFocus() },
+                                onRemovePerson = { DialHist.removePerson(ctx, it); histV++ },
+                                onRemoveSearch = { DialHist.removeSearch(ctx, it); histV++ },
+                                onClear = { DialHist.clear(ctx); histV++ },
+                            ) else { tabsRow(); idButton() }
+                        },
                         // קצת רווח מתחת לחיפוש, כדי שהדעיכה לא תכסה את הלשוניות (רק מה שנגלל עובר מתחתיה)
                         topPad = with(density) { searchH.toDp() } + 18.dp,
                         sections = if (!searching) emptyMap() else buildMap {
@@ -1389,10 +1484,97 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
     }
 }
 
+/**
+ * היסטוריית החיפוש (כשנוגעים בחיפוש ועוד לא כתבו): למעלה עיגולים של אנשים שפתחת מתוך חיפוש,
+ * ומתחת החיפושים עצמם. נגיעה בעיגול פותחת את הכרטיס שלו, נגיעה בחיפוש מריצה אותו שוב.
+ * לחיצה ארוכה או ✕ מוחקים אחד, "נקה הכל" מוחק הכל
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun SearchHistory(
+    people: List<Pair<String, String>>,
+    searches: List<String>,
+    onPerson: (Pair<String, String>) -> Unit,
+    onSearch: (String) -> Unit,
+    onRemovePerson: (String) -> Unit,
+    onRemoveSearch: (String) -> Unit,
+    onClear: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("חיפשת לאחרונה", color = Muted, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(
+                "נקה הכל",
+                color = G,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { onClear() }.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+        if (people.isNotEmpty()) Row(
+            Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            people.forEach { p ->
+                val (name, number) = p
+                val (c1, c2) = dialColors(name)
+                val label = if (name.any(Char::isLetter)) name.trim().substringBefore(' ') else fmtPhone(name)
+                Column(
+                    Modifier
+                        .width(64.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .combinedClickable(
+                            onClick = { onPerson(p) },
+                            onLongClick = {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                onRemovePerson(number)
+                            },
+                        )
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(c1, c2))),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val wa = remember(number) { WaPhotos.photo(ctx, number)?.asImageBitmap() }
+                        if (wa != null) androidx.compose.foundation.Image(wa, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        else Text(name.trim().take(1), color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(label, color = DFg, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+        searches.forEach { s ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .combinedClickable(
+                        onClick = { onSearch(s) },
+                        onLongClick = {
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            onRemoveSearch(s)
+                        },
+                    )
+                    .padding(start = 12.dp, end = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("🕘", color = Muted, fontSize = 15.sp)
+                Text(s, color = DFg, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 11.dp))
+                Text("✕", color = Muted, fontSize = 13.sp, modifier = Modifier.clip(CircleShape).clickable { onRemoveSearch(s) }.padding(10.dp))
+            }
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, recents: List<PhoneEntry>, onCall: (String) -> Unit, onChanged: () -> Unit = {}, days: Boolean = false, hl: String = "",
-    header: @Composable () -> Unit = {}, topPad: androidx.compose.ui.unit.Dp = 0.dp, sections: Map<Int, String> = emptyMap()) {
+    header: @Composable () -> Unit = {}, topPad: androidx.compose.ui.unit.Dp = 0.dp, sections: Map<Int, String> = emptyMap(),
+    openFirst: Boolean = false, onOpen: (PhoneEntry) -> Unit = {}) {
     val ctx = LocalContext.current
     if (list.isEmpty()) {
         // הלשוניות נשארות גם כשאין מה להראות
@@ -1409,6 +1591,11 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     // רק שורה אחת פתוחה בכל פעם
     var open by remember { mutableStateOf<String?>(null) }
+    // נבחר איש מהיסטוריית החיפוש: הכרטיס שלו נפתח מיד
+    val first = list.firstOrNull()
+    androidx.compose.runtime.LaunchedEffect(openFirst, first) {
+        if (openFirst && first != null) open = "0|${first.number}|${first.date}"
+    }
     // מעבר משורה פתוחה לשורה אחרת: הישנה נסגרת מיד והרשימה מפצה, כך שהשורה שלחצת נשארת במקום (בלי קפיצות)
     var instantClose by remember { mutableStateOf<String?>(null) }
     val panelH = remember { HashMap<String, Int>() }
@@ -1550,6 +1737,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                                     val old = open
                                     if (isOpen) { instantClose = null; open = null }
                                     else {
+                                        onOpen(e)
                                         val oldIdx = old?.substringBefore("|")?.toIntOrNull()
                                         val h = old?.let { panelH[it] } ?: 0
                                         // החלון הישן מעל השורה הזאת ונראה במסך: סוגרים אותו מיד ומזיזים את הרשימה באותו גובה
