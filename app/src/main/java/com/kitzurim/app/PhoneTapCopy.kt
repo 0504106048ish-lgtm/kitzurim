@@ -1,32 +1,47 @@
 package com.kitzurim.app
 
+import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
 /**
- * לחיצה על מספר טלפון בוואטסאפ (או באפליקציה אחרת שפותחת תפריט משלה: "התקשר / העתק / הוסף"):
- * ברגע שהתפריט נפתח, המספר כבר מועתק. התפריט נשאר פתוח כרגיל.
- * מזהים תפריט קטן שיש בו גם מספר טלפון וגם אפשרות "העתק"
+ * לחיצה על מספר טלפון בוואטסאפ (או באפליקציה אחרת שפותחת תפריט משלה, למשל
+ * "חיוג למספר +972... / הוספה לאנשי הקשר / הזמנה ל-WhatsApp"): ברגע שהתפריט נפתח, המספר כבר מועתק.
+ * התפריט נשאר פתוח כרגיל. מזהים תפריט קטן שיש בו מספר טלפון ואפשרות של חיוג, הוספה לאנשי קשר או העתקה
  */
 object PhoneTapCopy {
     private val phoneRx = Regex("""\+?\d[\d\-\s().‎‏‑ ]{5,}\d""")
-    private val copyWords = listOf("העתק", "העתקת", "copy")
+    private val menuWords = listOf(
+        "חיוג", "התקשר", "שיחה ל", "הוספה לאנשי", "הוסף לאנשי", "העתק", "שליחת הודעה",
+        "call", "dial", "add to contacts", "copy", "message",
+    )
+    private val skipPkgs = setOf("com.android.systemui", "com.truecaller")
     private var lastNum: String? = null
     private var lastAt = 0L
 
-    fun onEvent(c: Context, e: AccessibilityEvent, root: () -> AccessibilityNodeInfo?) {
+    fun onEvent(s: AccessibilityService, e: AccessibilityEvent) {
         if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = e.packageName?.toString() ?: return
-        if (pkg == c.packageName || pkg == "com.android.systemui") return
-        val top = e.source ?: root() ?: return
+        if (pkg == s.packageName || pkg in skipPkgs) return
+        // התפריט: המקור של האירוע, ואם אין, החלונות שעל המסך (מהעליון), רק של אותה אפליקציה
+        val roots = buildList {
+            e.source?.let { add(it) }
+            runCatching { s.windows }.getOrNull()?.reversed()?.forEach { w ->
+                val r = runCatching { w.root }.getOrNull() ?: return@forEach
+                if (r.packageName?.toString() == pkg) add(r)
+            }
+        }
+        for (r in roots) if (tryMenu(s, r)) return
+    }
+
+    private fun tryMenu(s: AccessibilityService, top: AccessibilityNodeInfo): Boolean {
         val texts = ArrayList<String>()
         var count = 0
         fun walk(n: AccessibilityNodeInfo?, depth: Int) {
-            if (n == null || depth > 12 || count > 80) return
+            if (n == null || depth > 12 || count > 60) return
             count++
             n.text?.toString()?.takeIf { it.isNotBlank() }?.let { texts.add(it) }
             n.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { texts.add(it) }
@@ -34,21 +49,22 @@ object PhoneTapCopy {
         }
         walk(top, 0)
         // רק תפריט קטן (לא מסך שלם של צ'אט, שיש בו הרבה טקסט ומספרים)
-        if (count > 80 || texts.isEmpty() || texts.size > 14) return
-        if (texts.none { t -> copyWords.any { t.contains(it, ignoreCase = true) } }) return
+        if (count > 60 || texts.isEmpty() || texts.size > 10) return false
+        if (texts.none { t -> menuWords.any { t.contains(it, ignoreCase = true) } }) return false
         val num = texts.firstNotNullOfOrNull { t ->
             phoneRx.find(t)?.value?.let { raw ->
                 val digits = raw.count(Char::isDigit)
                 if (digits in 7..15) raw.filter { it.isDigit() || it == '+' } else null
             }
-        } ?: return
+        } ?: return false
         val now = SystemClock.elapsedRealtime()
-        if (num == lastNum && now - lastAt < 3000) return
+        if (num == lastNum && now - lastAt < 3000) return true
         lastNum = num
         lastAt = now
         runCatching {
-            c.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("מספר טלפון", num))
-            Actions.toast(c, "📋 המספר הועתק")
+            s.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("מספר טלפון", num))
+            Actions.toast(s, "📋 המספר הועתק")
         }
+        return true
     }
 }
