@@ -313,7 +313,8 @@ class KitzInCallService : InCallService() {
 @Suppress("DEPRECATION")
 object CallNotif {
     private const val CH_RING = "calls_ring"
-    private const val CH_ON = "calls_on"
+    private const val CH_ON_OLD = "calls_on"
+    private const val CH_ON = "calls_on_top"
     private const val ID = 4711
 
     private fun pi(ctx: Context, action: String, code: Int) = PendingIntent.getBroadcast(
@@ -331,7 +332,14 @@ object CallNotif {
         val c = Calls.main() ?: return cancel(ctx)
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(NotificationChannel(CH_RING, "שיחה נכנסת", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
-        nm.createNotificationChannel(NotificationChannel(CH_ON, "שיחה פעילה", NotificationManager.IMPORTANCE_LOW))
+        // שיחה פעילה: חשיבות רגילה (לא "שקטה"), כדי שתהיה בשורה הראשונה במסך ההתראות. בלי צליל ובלי רטט.
+        // (לערוץ קיים אי אפשר לשנות חשיבות, אז ערוץ חדש, והישן נמחק)
+        runCatching { nm.deleteNotificationChannel(CH_ON_OLD) }
+        nm.createNotificationChannel(NotificationChannel(CH_ON, "שיחה פעילה", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+        })
         val open = PendingIntent.getActivity(
             ctx, 1, Intent(ctx, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -355,6 +363,8 @@ object CallNotif {
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(name)
             .setCategory(NotificationCompat.CATEGORY_CALL)
+            // בשיחה: ראשונה ברשימת ההתראות
+            .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
             .setContentIntent(open)
             .setOnlyAlertOnce(true)

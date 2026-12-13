@@ -211,6 +211,7 @@ class DialActivity : ComponentActivity() {
         ) else neonBars()
         askPermissions()
         start = intent?.data?.schemeSpecificPart ?: ""
+        if (savedInstanceState == null && start.isNotBlank()) copyLink(start)
         if (intent?.getBooleanExtra(EXTRA_KEYPAD, false) == true) padReq++
         ui = true
         setContent {
@@ -256,8 +257,18 @@ class DialActivity : ComponentActivity() {
             return
         }
         if (missedAction(intent, keep = true)) return
-        intent.data?.schemeSpecificPart?.takeIf { it.isNotBlank() }?.let { start = it }
+        intent.data?.schemeSpecificPart?.takeIf { it.isNotBlank() }?.let { start = it; copyLink(it) }
         if (intent.getBooleanExtra(EXTRA_KEYPAD, false)) padReq++
+    }
+
+    /** לחצת על מספר טלפון (בוואטסאפ, בהודעה, באתר...): המספר מועתק מיד, תמיד */
+    private fun copyLink(n: String) {
+        val num = Uri.decode(n).trim()
+        if (num.none { it.isDigit() }) return
+        runCatching {
+            getSystemService(android.content.ClipboardManager::class.java)
+                ?.setPrimaryClip(android.content.ClipData.newPlainText("מספר טלפון", num))
+        }
     }
 
     /** כפתור בהתראה של שיחה שלא נענתה: הודעה / וואטסאפ / תזכורת. ההתראה יורדת, והחייגן לא נפתח */
@@ -601,6 +612,11 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                 // בולטת: רקע בהיר יותר ומסגרת, שנצבעת ירוק כשכותבים; ✕ מנקה
                 var searchFocused by remember { mutableStateOf(false) }
                 val active = searchFocused || q.isNotEmpty()
+                // מחפשים: הכותרת מתקפלת והחיפוש עולה עד למעלה (לא נשאר באמצע המסך)
+                androidx.compose.runtime.LaunchedEffect(active) {
+                    if (active && headPx > 0.5f) androidx.compose.animation.core.animate(headPx, 0f,
+                        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.9f, stiffness = 420f)) { v, _ -> headPx = v }
+                }
                 // שורת החיפוש צפה מעל הרשימה (זכוכית): השיחות, הלשוניות והכותרת עוברות מתחתיה ונעלמות
                 val searchBar: @Composable () -> Unit = {
                 Row(

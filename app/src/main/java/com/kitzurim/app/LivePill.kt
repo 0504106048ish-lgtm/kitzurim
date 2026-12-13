@@ -1303,6 +1303,11 @@ object LivePill {
     }
     private val NAV_BLUE get() = NotchPrefs.tint(NotchOverlay.service, "nav", Color.rgb(51, 204, 255))
 
+    // ניווט ברכב (אנדרואיד אוטו): איזה ניווט כבר הוצג, ועד מתי מותר להראות אותו בטלפון
+    private var carNavKey: String? = null
+    private var carNavUntil = 0L
+    private val carNavHide = Runnable { navKey?.let { navEnded(it) } }
+
     /** אין כרגע גלולה, או שמוצגת רק המוזיקה הקבועה (שמפנה מקום לכל דבר אחר) */
     private fun free() = kind == null || kind == "musicLive"
 
@@ -1314,8 +1319,17 @@ object LivePill {
     fun showNav(key: String, pkg: String, title: String, text: String, arrow: android.graphics.drawable.Drawable?, open: PendingIntent?) {
         val s = NotchOverlay.service ?: return
         if (!demoMode && (!NotchPrefs.pill(s) || !NotchPrefs.pillNav(s))) return
-        // מחוברים לאנדרואיד אוטו: הניווט כבר על מסך הרכב (וויז דלוק שם כל הזמן), אז בלי הגלולה בטלפון
-        if (!demoMode && CarMirror.connected(s)) { navKey?.let { navEnded(it) }; return }
+        // מחוברים לאנדרואיד אוטו: הניווט כבר על מסך הרכב, אז הגלולה בטלפון רק ב-5 השניות הראשונות של הניווט
+        if (!demoMode && CarMirror.connected(s)) {
+            val now = System.currentTimeMillis()
+            if (key != carNavKey) {
+                carNavKey = key
+                carNavUntil = now + 5000
+                main.removeCallbacks(carNavHide)
+                main.postDelayed(carNavHide, 5000)
+            }
+            if (now >= carNavUntil) { navKey?.let { navEnded(it) }; return }
+        }
         if (inCallPill() || kind == "player" || kind == "msg") return
         val hasDist = title.any { it.isDigit() }
         val appName = runCatching {
@@ -2165,10 +2179,12 @@ object LivePill {
         // רחבה עד השעה ועד הסוללה (אפשר לכוון ב"גודל ומיקום"), כדי שלא יראו חתיכות של סמלים בצדדים
         // הנגן: רחב כמעט עד הקצוות (הוא נפתח מתחת לשורת המצב, אז אין שעה לכסות)
         val margin = if (newKind == "player") 10 * d else NotchPrefs.pillMargin(s) * d
-        val maxW = if (landscape) min(screenW - 2 * margin, 380 * d).toInt() else (screenW - 2 * margin).toInt()
+        // (החור לא תמיד בדיוק באמצע המסך: הגלולה סביב החור, אז הצד הקרוב לקצה קובע את הרוחב)
+        val maxW = if (landscape) min(screenW - 2 * margin, 380 * d).toInt() else (2 * (min(cx, screenW - cx) - margin)).toInt()
         // הרווח באמצע: קצת יותר מהחור עצמו (המלבן שהטלפון נותן לחור גדול מהחור שרואים), כדי שהטקסט יהיה צמוד אליו
         // (קצת יותר רחב מבעבר: אצל חלק מהטלפונים המלבן מדויק, ואותיות נכנסו מתחת למצלמה)
-        val gapW = if (tight) hole + (4 * d).toInt() else (hole * 0.9f + 6 * d).toInt()
+        // הודעה בינונית שמתחלקת לשני צידי החור: אותיות נכנסו מתחת למצלמה, אז רווח ברוחב החור המלא ועוד קצת (כמו בטקסט שזז)
+        val gapW = if (tight) hole + (4 * d).toInt() else (hole + 10 * d).toInt()
         // גלולת השיחה הקטנה: צמודה ככל האפשר (רק שניות וסמל)
         val compact = newKind == "incall" || newKind == "nav" || newKind == "musicLive"
         val padW = ((if (compact) 5 else 12) * d).toInt()
@@ -2370,7 +2386,10 @@ object LivePill {
         // החלון רק קצת גדול מהגלולה (מקום לקפיצה של המתיחה), ושקוף: רואים מה שמתחת.
         // לא לחרוג מלמעלה: אם החור קרוב לקצה, הגלולה יורדת קצת
         val pillTop = max(0, (cy - h / 2f).toInt())
-        val winW = min((targetW * 1.12f + 2 * kotlin.math.abs(shift)).toInt(), screenW)
+        // החלון תמיד סימטרי סביב החור ובתוך המסך: אחרת בגלולה רחבה (הודעה בינונית) הטלפון מזיז את החלון,
+        // הגלולה כבר לא באמצע סביב המצלמה, והחור מסתיר אותיות
+        val roomHalf = min(cx, screenW - cx)
+        val winW = max(min(targetW * 1.12f + 2 * kotlin.math.abs(shift), 2 * roomHalf).toInt(), targetW)
         if (expanded) (b.background as GradientDrawable).cornerRadius = min(h / 2f, 20 * d)
         root.addView(
             b,

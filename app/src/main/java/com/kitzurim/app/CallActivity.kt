@@ -122,9 +122,15 @@ class CallActivity : ComponentActivity() {
                 val c = Calls.main()
                 LaunchedEffect(v) {
                     updateProximity()
-                    if (c == null) {
-                        delay(900)
-                        if (Calls.main() == null) finishAndRemoveTask()
+                    // השיחה נגמרה: יוצאים מיד, בלי מסך "השיחה הסתיימה"
+                    val over = Calls.list.all { Calls.state(it) == Call.STATE_DISCONNECTED || Calls.state(it) == Call.STATE_DISCONNECTING }
+                    if (c == null || over) {
+                        delay(120)
+                        val m = Calls.main()
+                        if (m == null || Calls.list.all { Calls.state(it) == Call.STATE_DISCONNECTED || Calls.state(it) == Call.STATE_DISCONNECTING }) {
+                            finishAndRemoveTask()
+                            noSystemAnim()
+                        }
                     }
                 }
                 CallScreenUi(c, v)
@@ -414,7 +420,8 @@ private fun NeonBg(content: @Composable androidx.compose.foundation.layout.BoxSc
 private fun CallScreenUi(c: Call?, version: Int) {
     val ctx = LocalContext.current
     if (c == null) {
-        NeonBg { Text("השיחה הסתיימה", Modifier.align(Alignment.Center), color = Soft, fontSize = 18.sp) }
+        // אין מסך "השיחה הסתיימה": רק הרקע, לרגע, עד שהמסך נסגר
+        NeonBg { }
         return
     }
     val st = Calls.state(c)
@@ -609,6 +616,8 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
     var keypad by remember { mutableStateOf(false) }
     // שיחה נכנסת (גם שיחה ממתינה באמצע שיחה): המקלדת נסגרת לבד, כדי שכפתורי ענה ודחה יופיעו במקומם ולא יידחקו למטה
     androidx.compose.runtime.LaunchedEffect(v.ringing) { if (v.ringing) keypad = false }
+    // "חזור" כשהמקלדת פתוחה: רק סוגר את המקלדת ונשארים במסך השיחה
+    androidx.activity.compose.BackHandler(enabled = keypad) { keypad = false }
     // זכוכית בצבעי איש הקשר: רקע כהה עם הילה בשני צבעים (מהתמונה שלו, או צבעים קבועים לפי השם)
     val acc = remember(v.name, v.photo) { contactColors(v.name, v.photo) }
     // כניסה רכה: הכול מופיע יחד ומיד, עולה קצת למעלה ומתבהר (בלי רקע שחור שמחכה לכפתורים)

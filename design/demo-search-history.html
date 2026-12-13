@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>היסטוריית חיפושים בחייגן</title>
+<style>
+  :root { --bg:#0b0d12; --card:#151922; --text:#e9edf5; --muted:#8b94a7; --g:#2ad49a; --surf:#1c212b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui, "Segoe UI", Arial, sans-serif; padding:16px; }
+  h1 { font-size:21px; margin:0 0 4px; }
+  p.sub { color:var(--muted); margin:0 0 16px; font-size:14px; max-width:780px; line-height:1.55; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(330px, 1fr)); gap:16px; max-width:1100px; }
+  .card { background:var(--card); border-radius:20px; padding:14px; }
+  .card h2 { font-size:16px; margin:0 0 4px; }
+  .why { color:var(--muted); font-size:13px; margin:0 0 12px; line-height:1.5; }
+  .phone { position:relative; width:310px; height:560px; margin:0 auto; border-radius:34px; overflow:hidden; border:7px solid #000; background:var(--bg); padding:34px 0 0; }
+  .search { margin:0 12px; height:48px; border-radius:18px; background:var(--surf); border:1.5px solid var(--g); display:flex; align-items:center; padding:0 14px; gap:10px; font-size:15px; }
+  .search .cur { width:1.5px; height:18px; background:var(--g); animation:c 1s steps(2) infinite; }
+  @keyframes c { 50% { opacity:0; } }
+  .lbl { color:var(--muted); font-size:12px; font-weight:700; margin:16px 18px 8px; display:flex; justify-content:space-between; }
+  .lbl a { color:var(--g); font-weight:600; cursor:pointer; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; padding:0 14px; }
+  .chip { background:var(--surf); border:1px solid rgba(255,255,255,.12); border-radius:16px; padding:7px 12px; font-size:13.5px; cursor:pointer; display:flex; gap:6px; align-items:center; }
+  .chip .x { color:var(--muted); font-size:11px; }
+  .row { display:flex; align-items:center; gap:12px; padding:11px 18px; cursor:pointer; }
+  .row:hover { background:rgba(255,255,255,.04); }
+  .row .ic { color:var(--muted); font-size:16px; width:20px; text-align:center; }
+  .row .t { flex:1; font-size:15px; }
+  .row .t small { display:block; color:var(--muted); font-size:12px; margin-top:2px; }
+  .row .x { color:var(--muted); font-size:13px; padding:4px; }
+  .avs { display:flex; gap:14px; padding:0 16px; overflow:hidden; }
+  .av { display:flex; flex-direction:column; align-items:center; gap:5px; font-size:12px; width:52px; cursor:pointer; }
+  .av i { width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-style:normal; font-weight:800; font-size:19px; color:#04261a; }
+  .kb { position:absolute; bottom:0; left:0; right:0; height:190px; background:#1a1e27; border-top:1px solid rgba(255,255,255,.06); display:grid; grid-template-columns:repeat(10,1fr); gap:5px; padding:10px 6px; }
+  .kb i { background:#2a303c; border-radius:6px; height:38px; }
+</style>
+</head>
+<body>
+<h1>היסטוריית חיפושים בחייגן</h1>
+<p class="sub">כשנוגעים בשורת החיפוש, לפני שמקלידים, מופיעים החיפושים האחרונים. לחיצה על חיפוש מחפשת אותו שוב, ו-✕ מוחק אותו מההיסטוריה. שלוש אפשרויות.</p>
+<div class="grid">
+  <div class="card">
+    <h2>א. תגיות קטנות</h2>
+    <p class="why">הכי קומפקטי: החיפושים האחרונים כתגיות מתחת לחיפוש.</p>
+    <div class="phone">
+      <div class="search">🔍<span class="cur"></span></div>
+      <div class="lbl"><span>חיפושים אחרונים</span><a>נקה הכל</a></div>
+      <div class="chips">
+        <span class="chip">משה <span class="x">✕</span></span>
+        <span class="chip">אינסטלטור <span class="x">✕</span></span>
+        <span class="chip">052-77 <span class="x">✕</span></span>
+        <span class="chip">אמא <span class="x">✕</span></span>
+        <span class="chip">ביטוח לאומי <span class="x">✕</span></span>
+        <span class="chip">יוסי עבודה <span class="x">✕</span></span>
+      </div>
+      <div class="kb">${''}</div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>ב. רשימה עם שעון</h2>
+    <p class="why">כמו בגוגל: שורה לכל חיפוש, עם סמל שעון, ומתחת למה הוא הוביל.</p>
+    <div class="phone">
+      <div class="search">🔍<span class="cur"></span></div>
+      <div class="lbl"><span>חיפושים אחרונים</span><a>נקה הכל</a></div>
+      <div class="row"><span class="ic">🕘</span><span class="t">משה<small>משה לוי · נייד</small></span><span class="x">✕</span></div>
+      <div class="row"><span class="ic">🕘</span><span class="t">אינסטלטור<small>רוני אינסטלציה</small></span><span class="x">✕</span></div>
+      <div class="row"><span class="ic">🕘</span><span class="t">052-77<small>3 תוצאות</small></span><span class="x">✕</span></div>
+      <div class="row"><span class="ic">🕘</span><span class="t">ביטוח לאומי<small>*6050</small></span><span class="x">✕</span></div>
+      <div class="kb"></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>ג. אנשים שחיפשת + חיפושים</h2>
+    <p class="why">למעלה העיגולים של האנשים שפתחת מהחיפוש (נגיעה = חיוג), ומתחת החיפושים עצמם.</p>
+    <div class="phone">
+      <div class="search">🔍<span class="cur"></span></div>
+      <div class="lbl"><span>חיפשת לאחרונה</span><a>נקה הכל</a></div>
+      <div class="avs">
+        <div class="av"><i style="background:#2ad49a">מ</i>משה</div>
+        <div class="av"><i style="background:#7cc6ff">ר</i>רוני</div>
+        <div class="av"><i style="background:#ffc56b">א</i>אמא</div>
+        <div class="av"><i style="background:#c9a8ff">י</i>יוסי</div>
+        <div class="av"><i style="background:#ff8a95">ב</i>ביטוח</div>
+      </div>
+      <div class="row" style="margin-top:6px"><span class="ic">🕘</span><span class="t">אינסטלטור</span><span class="x">✕</span></div>
+      <div class="row"><span class="ic">🕘</span><span class="t">052-77</span><span class="x">✕</span></div>
+      <div class="kb"></div>
+    </div>
+  </div>
+</div>
+<script>
+document.querySelectorAll('.kb').forEach(k => k.innerHTML = '<i></i>'.repeat(30));
+document.querySelectorAll('.x').forEach(x => x.addEventListener('click', e => { e.stopPropagation(); (x.closest('.chip') || x.closest('.row')).remove(); }));
+document.querySelectorAll('.lbl a').forEach(a => a.addEventListener('click', () => a.closest('.phone').querySelectorAll('.chip,.row,.av').forEach(e => e.remove())));
+</script>
+</body>
+</html>

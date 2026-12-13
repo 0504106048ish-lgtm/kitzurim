@@ -54,6 +54,9 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- אנדרואיד אוטו (אין לו סמל באפליקציות): בלי זה הטלפון לא נותן לבדוק אם מחוברים לרכב -->
+        <package android:name="com.google.android.projection.gearhead" />
+        <provider android:authorities="androidx.car.app.connection" />
     </queries>
 
     <application
