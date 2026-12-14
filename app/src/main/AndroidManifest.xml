@@ -105,6 +105,15 @@
             android:taskAffinity="com.kitzurim.app.aod"
             android:theme="@style/Theme.Kitzurim.Translucent" />
 
+        <!-- שיחות שלא נענו מכמה אנשים: חלון "למי?" מהכפתורים בהתראה -->
+        <activity
+            android:name=".MissedPickActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="com.kitzurim.app.missed"
+            android:theme="@style/Theme.Kitzurim.Translucent" />
+
         <!-- המסך הראשי -->
         <activity
             android:name=".HomeActivity"

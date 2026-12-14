@@ -504,7 +504,7 @@ object CallNotif {
 
 
     /** עיגול ירוק עם האות הראשונה (או סמל טלפון למספר), במקום התמונה בהתראה */
-    private fun avatar(ctx: Context, name: String): Bitmap {
+    internal fun avatar(ctx: Context, name: String): Bitmap {
         val px = (64 * ctx.resources.displayMetrics.density).toInt()
         val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
         val cv = android.graphics.Canvas(bmp)
