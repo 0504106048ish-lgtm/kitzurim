@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>דוגמה: שיחות שלא נענו</title>
+<style>
+  body{margin:0;background:#3b4a44;font-family:system-ui,"Segoe UI",Arial,sans-serif;color:#111;padding:16px;}
+  h2{color:#fff;font-size:17px;margin:22px 4px 8px}
+  p.n{color:#d8e4df;font-size:14px;margin:4px 4px 10px}
+  .card{background:#eef0ef;border-radius:28px;padding:16px 18px 10px;max-width:440px;position:relative}
+  .top{display:flex;align-items:center;gap:8px;font-size:14px;color:#555}
+  .top b{color:#222}
+  .row{display:flex;gap:12px;align-items:flex-start;margin-top:8px}
+  .pic{width:46px;height:46px;border-radius:50%;background:#2ad49a;color:#04261a;font-weight:700;font-size:21px;display:flex;align-items:center;justify-content:center;flex:none}
+  .t{font-weight:700;font-size:18px}
+  .s{font-size:15px;color:#333;margin-top:3px}
+  .lines div{font-size:15px;color:#333;margin-top:5px}
+  .lines span{color:#777}
+  .acts{display:flex;justify-content:space-around;border-top:1px solid #d6d9d8;margin-top:12px;padding-top:10px;font-weight:700;font-size:15px}
+  .acts div{cursor:pointer;padding:4px 8px;border-radius:10px}
+  .acts div:hover{background:#dfe3e1}
+  .chev{position:absolute;left:18px;top:14px;color:#666}
+  .dim{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center}
+  .dlg{background:#2b2f2e;color:#fff;border-radius:24px;width:300px;padding:20px 0 8px}
+  .dlg h3{margin:0 22px 10px;font-size:18px}
+  .dlg .it{padding:13px 22px;font-size:16px;cursor:pointer}
+  .dlg .it:hover{background:#3a403e}
+  .dlg .x{text-align:left;padding:10px 22px;color:#7fd8b8;font-weight:700;cursor:pointer}
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:20px;display:none}
+</style>
+</head>
+<body>
+
+<h2>1. סגורה (כמו היום, אבל עם כל השמות ותמונה)</h2>
+<p class="n">התמונה של מי שהתקשר אחרון במקום הסמל בצד.</p>
+<div class="card">
+  <div class="top"><b>קיצורים</b> · 12:37</div><div class="chev">⌄</div>
+  <div class="row">
+    <div class="pic">ש</div>
+    <div>
+      <div class="t">3 שיחות שלא נענו</div>
+      <div class="s">שאולי פריזל (2), דני כהן</div>
+    </div>
+  </div>
+  <div class="acts"><div onclick="pick('📞 לחזור אל...')">📞 חזרה</div><div onclick="pick('💬 הודעה אל...')">💬 הודעה</div><div onclick="pick('וואטסאפ אל...')">וואטסאפ</div></div>
+</div>
+
+<h2>2. פתוחה (מושכים למטה)</h2>
+<p class="n">כל אחד בשורה משלו, כמה פעמים, ומתי.</p>
+<div class="card">
+  <div class="top"><b>קיצורים</b> · 12:37</div><div class="chev">⌃</div>
+  <div class="row">
+    <div class="pic">ש</div>
+    <div>
+      <div class="t">3 שיחות שלא נענו</div>
+      <div class="lines">
+        <div>שאולי פריזל (2) <span>· 12:37</span></div>
+        <div>דני כהן <span>· 11:52</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="acts"><div onclick="pick('📞 לחזור אל...')">📞 חזרה</div><div onclick="pick('💬 הודעה אל...')">💬 הודעה</div><div onclick="pick('וואטסאפ אל...')">וואטסאפ</div></div>
+</div>
+
+<h2>3. לחיצה על כפתור → חלון "למי?"</h2>
+<p class="n">לחץ על אחד הכפתורים למעלה. (אם התקשר רק אדם אחד: אין חלון, ישר אליו.)</p>
+
+<div class="dim" id="dim" onclick="if(event.target.id=='dim')close_()">
+  <div class="dlg">
+    <h3 id="ttl"></h3>
+    <div class="it" onclick="done('שאולי פריזל')">שאולי פריזל (2)</div>
+    <div class="it" onclick="done('דני כהן')">דני כהן</div>
+    <div class="x" onclick="close_()">ביטול</div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+  let act='';
+  function pick(t){act=t;ttl.textContent=t;dim.style.display='flex'}
+  function close_(){dim.style.display='none'}
+  function done(n){close_();toast.textContent=act.replace('...','')+' '+n;toast.style.display='block';setTimeout(()=>toast.style.display='none',1800)}
+</script>
+</body>
+</html>

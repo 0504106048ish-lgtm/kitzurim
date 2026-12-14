@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>דוגמה: תתקשר כשהוא פנוי</title>
+<style>
+  body{margin:0;background:#0d1412;font-family:system-ui,"Segoe UI",Arial,sans-serif;color:#eee;padding:16px}
+  h2{font-size:17px;margin:22px 4px 6px;color:#7fe0bd}
+  p.n{color:#b9c9c3;font-size:14px;margin:2px 4px 12px}
+  .phone{width:320px;height:180px;background:#1b2522;border-radius:30px;position:relative;margin:6px 0 4px;overflow:hidden}
+  .hole{position:absolute;top:14px;left:50%;width:14px;height:14px;margin-left:-7px;background:#000;border-radius:50%}
+  .pill{position:absolute;top:8px;left:50%;transform:translateX(-50%);height:26px;border-radius:13px;background:#000;display:flex;align-items:center;justify-content:space-between;padding:0 12px;font-size:13px;white-space:nowrap;gap:34px}
+  .pill.g{border:1.5px solid #2ad49a;animation:b 1s infinite alternate}
+  @keyframes b{from{border-color:#2ad49a}to{border-color:#2ad49a22}}
+  .card{position:absolute;top:8px;left:12px;right:12px;background:#000;border-radius:22px;padding:12px 14px;border:1.5px solid #2ad49a}
+  .card .t{font-weight:700;font-size:15px}
+  .card .s{color:#aaa;font-size:13px;margin-top:3px}
+  .btns{display:flex;gap:8px;margin-top:10px}
+  .btns div{flex:1;text-align:center;padding:7px;border-radius:14px;background:#1f2b27;font-size:13px}
+  .btns .go{background:#2ad49a;color:#04261a;font-weight:700}
+  .menu{background:#1b2522;border-radius:18px;width:300px;padding:6px 0}
+  .menu div{padding:11px 18px;font-size:15px}
+  .menu .on{background:#24423a;color:#7fe0bd;font-weight:700}
+</style>
+</head>
+<body>
+
+<h2>1. בכרטיס של דני (בחייגן): "תודיע לי כשהוא פנוי"</h2>
+<div class="menu">
+  <div>📞 התקשר</div>
+  <div>💬 הודעה</div>
+  <div class="on">🔔 תודיע לי כשדני זמין</div>
+</div>
+
+<h2>2. מחכים: נקודה קטנה בגלולה</h2>
+<p class="n">רק נקודה ליד החור, שתזכור שאתה מחכה לו.</p>
+<div class="phone"><div class="pill"><span>⏳ דני</span><span></span></div><div class="hole"></div></div>
+
+<h2>3. דני כתב לך / פתח את הצ'אט / סיים שיחה → הגלולה מהבהבת</h2>
+<div class="phone"><div class="pill g"><span>דני זמין עכשיו</span><span>📞</span></div><div class="hole"></div></div>
+
+<h2>4. לחיצה על הגלולה</h2>
+<div class="phone"><div class="card">
+  <div class="t">📞 דני כהן זמין עכשיו</div>
+  <div class="s">כתב לך לפני רגע: "אני פה"</div>
+  <div class="btns"><div class="go">התקשר</div><div>וואטסאפ</div><div>לא עכשיו</div></div>
+</div></div>
+
+</body>
+</html>

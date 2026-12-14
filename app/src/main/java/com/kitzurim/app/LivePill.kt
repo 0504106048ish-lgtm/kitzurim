@@ -2315,8 +2315,22 @@ object LivePill {
             } else {
                 // הודעה בינונית (נכנסת בשני צידי החור): לא מתחלקת סביב החור, אלא זזה הלוך וחזור מתחתיו,
                 // כך שגם מה שנופל על המצלמה נראה. קצרה וארוכה: כמו קודם
-                val medium = parts != null && lead != null && longBody != null
-                if (parts != null && !medium) {
+                // הודעה קצרה ("כן") עם שם ארוך: לא זזה. השם מימין לחור (מקוצר עם ...), ההודעה משמאל לו, במקום
+                val body = longBody?.toString()?.replace('\n', ' ')?.trim()
+                val shortBody = parts != null && lead != null && body != null &&
+                    android.text.Layout.getDesiredWidth(body, probe) + 20 * d <= maxSide
+                val medium = parts != null && lead != null && longBody != null && !shortBody
+                if (shortBody) {
+                    val nameV = label(s, "$lead:", 12.5f, Color.WHITE, bold = true).apply {
+                        textDirection = View.TEXT_DIRECTION_RTL
+                        maxWidth = (maxSide - iconW - (10 * d).toInt()).coerceAtLeast((60 * d).toInt())
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setSingleLine(true)
+                    }
+                    right.addView(nameV, 0, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (5 * d).toInt() })
+                    left.addView(label(s, body!!, 12.5f, col).apply { textDirection = View.TEXT_DIRECTION_RTL })
+                    right.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                } else if (parts != null && !medium) {
                     val first = label(s, parts.first, 12.5f, col)
                     val rest = label(s, parts.second, 12.5f, col)
                     if (heb) {
