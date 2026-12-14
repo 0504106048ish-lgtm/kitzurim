@@ -483,7 +483,9 @@ object LivePill {
             g.setStroke((1.5f * d).toInt(), if (own) ringGreen else cols.first)
             g.invalidateSelf()
         }
-        if (own) blinkRing(ringGreen) else main.postDelayed(foldCall, 5000)
+        // שיחה של קיצורים במסך אחר: אחרי 10 שניות מתכווצת לעיגול סביב המצלמה (ממשיכה לצלצל). אחרת אחרי 5
+        if (own) blinkRing(ringGreen)
+        main.postDelayed(foldCall, if (own) 10_000L else 5000L)
     }
 
     /** המסגרת של גלולת השיחה הנכנסת מהבהבת, עד שהגלולה מתחלפת (ענית, דחית, נפתח הכרטיס) */
