@@ -14,10 +14,14 @@ import android.view.accessibility.AccessibilityNodeInfo
  */
 object PhoneTapCopy {
     private val phoneRx = Regex("""\+?\d[\d\-\s().‎‏‑ ]{5,}\d""")
+    // רק מילים של תפריט מספר טלפון (חיוג / הוספה לאנשי קשר). "העתק" או "שליחת הודעה" לבד לא מספיקים:
+    // הם מופיעים גם בתפריטי שיתוף
     private val menuWords = listOf(
-        "חיוג", "התקשר", "שיחה ל", "הוספה לאנשי", "הוסף לאנשי", "העתק", "שליחת הודעה",
-        "call", "dial", "add to contacts", "copy", "message",
+        "חיוג", "התקשר", "שיחה ל", "הוספה לאנשי", "הוסף לאנשי",
+        "call", "dial", "add to contacts",
     )
+    // תפריטי שיתוף (סטטוס, קישור, קובץ): לא נוגעים
+    private val shareWords = listOf("שיתוף", "שתף", "שיתפת", "סטטוס", "share", "status", "forward", "העבר")
     private val skipPkgs = setOf("com.android.systemui", "com.truecaller")
     private var lastNum: String? = null
     private var lastAt = 0L
@@ -51,11 +55,16 @@ object PhoneTapCopy {
         // רק תפריט קטן (לא מסך שלם של צ'אט, שיש בו הרבה טקסט ומספרים)
         if (count > 60 || texts.isEmpty() || texts.size > 10) return false
         if (texts.none { t -> menuWords.any { t.contains(it, ignoreCase = true) } }) return false
+        if (texts.any { t -> shareWords.any { t.contains(it, ignoreCase = true) } }) return false
+        // המספר: טקסט שהוא רק מספר, או משפט חיוג/הוספה שיש בו מספר ("חיוג למספר +972...")
         val num = texts.firstNotNullOfOrNull { t ->
-            phoneRx.find(t)?.value?.let { raw ->
-                val digits = raw.count(Char::isDigit)
-                if (digits in 7..15) raw.filter { it.isDigit() || it == '+' } else null
-            }
+            val m = phoneRx.find(t) ?: return@firstNotNullOfOrNull null
+            val rest = t.removeRange(m.range)
+            val onlyNum = rest.none { it.isLetterOrDigit() }
+            val inPhrase = menuWords.any { rest.contains(it, ignoreCase = true) }
+            if (!onlyNum && !inPhrase) return@firstNotNullOfOrNull null
+            val digits = m.value.count(Char::isDigit)
+            if (digits in 7..15) m.value.filter { it.isDigit() || it == '+' } else null
         } ?: return false
         val now = SystemClock.elapsedRealtime()
         if (num == lastNum && now - lastAt < 3000) return true
