@@ -276,10 +276,29 @@ class KitzInCallService : InCallService() {
         // והקשה עליה פותחת למעלה את כרטיס השיחה. אם הגלולה לא הופיעה: מסך השיחה המלא, כרגיל
         if (Calls.state(call) == Call.STATE_RINGING && ringInPill()) {
             Calls.ringPill = call
+            // "מי מתקשר?": המספר (ואם לא שמור, שהוא לא שמור), התמונה (מאנשי הקשר, ואם אין מוואטסאפ),
+            // וההודעה האחרונה שלו בוואטסאפ מהשבוע האחרון
+            val num = Calls.number(call)
+            val name = Calls.name(this, call)
+            val saved = Calls.lookup(this, num) != null
+            val contactPic = runCatching {
+                Calls.lookup(this, num)?.second?.let { p -> contentResolver.openInputStream(Uri.parse(p))?.use { BitmapFactory.decodeStream(it) } }
+            }.getOrNull()
+            val waPic = if (contactPic == null) runCatching { WaPhotos.photo(this, num) }.getOrNull() else null
+            val pretty = num?.takeIf { it.any(Char::isDigit) }?.let { n ->
+                runCatching { android.telephony.PhoneNumberUtils.formatNumber(n, "IL") }.getOrNull() ?: n
+            }
+            val sub = when {
+                pretty == null -> "שיחה נכנסת"
+                saved || pretty == name -> pretty
+                else -> "לא שמור · $pretty"
+            }
+            val last = runCatching { LastChat.forCall(this, num, name)?.second }.getOrNull()
             LivePill.showCall(
-                Calls.RING_KEY, Calls.name(this, call),
+                Calls.RING_KEY, name,
                 CallNotif.pi(this, "decline", 2), CallNotif.pi(this, "answer", 3),
-                runCatching { Calls.photo(this, call) }.getOrNull(), expanded = false,
+                contactPic ?: waPic, expanded = true,
+                sub = sub, lastMsg = last, waPhoto = waPic != null,
             )
             if (LivePill.ringShown(Calls.RING_KEY)) {
                 onState(call)

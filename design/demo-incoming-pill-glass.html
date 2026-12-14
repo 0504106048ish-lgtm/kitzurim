@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>דוגמה: שיחה נכנסת, סגנון זכוכית שקוף</title>
+<style>
+  body{margin:0;background:#0b100f;font-family:system-ui,"Segoe UI",Arial,sans-serif;color:#eee;padding:14px}
+  h2{font-size:16px;margin:20px 4px 4px;color:#7fe0bd}
+  p.n{color:#b9c9c3;font-size:13.5px;margin:2px 4px 10px;line-height:1.5}
+  .phone{width:340px;height:240px;border-radius:34px;position:relative;overflow:hidden;margin-bottom:6px;
+    background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='340' height='240'><rect width='340' height='240' fill='%23efe7dd'/><rect x='0' y='0' width='340' height='58' fill='%23075e54'/><rect x='170' y='78' width='150' height='34' rx='10' fill='%23dcf8c6'/><rect x='20' y='122' width='170' height='34' rx='10' fill='white'/><rect x='150' y='166' width='170' height='34' rx='10' fill='%23dcf8c6'/><circle cx='60' cy='210' r='26' fill='%23f2a93b'/></svg>")}
+  .phone.dark{background:linear-gradient(135deg,#3b2c6b,#145d73 55%,#1f7a4c)}
+  .hole{position:absolute;top:13px;left:50%;width:14px;height:14px;margin-left:-7px;background:#000;border-radius:50%;z-index:5}
+  /* זכוכית: כמו הגלולות של ההתראות היום (שחור שקוף, טשטוש, קו דק בהיר) */
+  .glass{background:linear-gradient(rgba(30,33,42,.72),rgba(8,9,13,.72));backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);
+    border:1px solid rgba(255,255,255,.22)}
+  .big{position:absolute;top:6px;left:10px;right:10px;border-radius:26px;padding:30px 14px 12px;cursor:grab}
+  .big.ringing{animation:glow 1s infinite alternate}
+  @keyframes glow{from{border-color:rgba(42,212,154,.95);box-shadow:0 0 16px rgba(42,212,154,.45)}to{border-color:rgba(255,255,255,.18);box-shadow:none}}
+  .who{display:flex;gap:11px;align-items:center}
+  .ph{width:48px;height:48px;border-radius:50%;flex:none;position:relative;background-size:cover;background-position:center}
+  .wa{position:absolute;bottom:-2px;left:-2px;width:18px;height:18px;border-radius:50%;background:#25d366;border:2px solid #111;display:flex;align-items:center;justify-content:center;font-size:10px}
+  .nm{font-weight:700;font-size:16px;text-shadow:0 1px 2px #0008}
+  .sub{font-size:12.5px;color:#c9d3cf;margin-top:2px}
+  .ctx{font-size:12px;color:#8ff0cc;margin-top:3px}
+  .btns{display:flex;justify-content:space-between;margin-top:12px}
+  .b{width:46%;text-align:center;padding:9px 0;border-radius:18px;font-weight:700;font-size:14px;cursor:pointer}
+  .no{background:rgba(229,72,77,.92)}.yes{background:rgba(42,212,154,.95);color:#04261a}
+  .ring{position:absolute;top:6px;left:50%;margin-left:-17px;width:34px;height:28px;border-radius:14px;z-index:4;cursor:pointer;animation:glow .8s infinite alternate}
+  .live{position:absolute;top:6px;left:50%;transform:translateX(-50%);height:28px;border-radius:14px;display:flex;align-items:center;justify-content:space-between;padding:0 6px 0 12px;gap:40px;font-size:13px;white-space:nowrap;cursor:pointer}
+  .live .ph{width:22px;height:22px}
+  .g{color:#2ad49a;font-weight:700}
+  .demo{display:flex;gap:8px;flex-wrap:wrap;margin:6px 4px}
+  .demo button{background:#24423a;color:#cfeee2;border:0;border-radius:14px;padding:8px 12px;font-size:13px;cursor:pointer}
+  /* "תמונות" לדוגמה (בטלפון: התמונה האמיתית מאנשי הקשר, ואם אין, מוואטסאפ) */
+  .p1{background-image:radial-gradient(circle at 50% 38%,#f1c7a3 0 26%,transparent 27%),radial-gradient(circle at 50% 108%,#2f5d8a 0 48%,transparent 49%),linear-gradient(#9fc6e8,#cfe3f2)}
+  .p2{background-image:radial-gradient(circle at 50% 38%,#d9a47c 0 26%,transparent 27%),radial-gradient(circle at 50% 108%,#6b3e2a 0 48%,transparent 49%),linear-gradient(#e8c99f,#f2e2cf)}
+</style>
+</head>
+<body>
+
+<h2>א. שמור אצלך: התמונה שלו מוואטסאפ, זכוכית שקופה</h2>
+<p class="n">רואים דרך הגלולה את מה שהיה פתוח (פה צ'אט של וואטסאפ). המסגרת מהבהבת בירוק כל עוד מצלצל.
+הסמל הירוק הקטן על התמונה = התמונה מוואטסאפ.</p>
+<div class="phone">
+  <div class="hole"></div>
+  <div class="big glass ringing">
+    <div class="who"><div class="ph p1"><div class="wa">✆</div></div><div><div class="nm">שאולי פריזל</div><div class="sub">נייד · 050-1234567</div></div></div>
+    <div class="btns"><div class="b no">✕ נתק</div><div class="b yes">📞 ענה</div></div>
+  </div>
+</div>
+
+<h2>ב. לא שמור: "מי מתקשר?" עם התמונה מוואטסאפ</h2>
+<p class="n">השם מטרוקולר, התמונה מוואטסאפ, וההודעה האחרונה שלו. (על רקע כהה, לראות איך השקיפות נראית.)</p>
+<div class="phone dark">
+  <div class="hole"></div>
+  <div class="big glass ringing">
+    <div class="who"><div class="ph p2"><div class="wa">✆</div></div><div><div class="nm">דוד אינסטלטור <span style="font-weight:400;font-size:12px;color:#bbb">(טרוקולר)</span></div><div class="sub">לא שמור · 052-7654321</div><div class="ctx">💬 לפני חודש: "אגיע ביום ראשון לתקן את הברז"</div></div></div>
+    <div class="btns"><div class="b no">✕ נתק</div><div class="b yes">📞 ענה</div></div>
+  </div>
+</div>
+
+<h2>ג. נסה: החלקה למעלה → עיגול שקוף, ענה → גלולת שיחה עם התמונה</h2>
+<div class="phone" id="ph">
+  <div class="hole"></div>
+  <div class="big glass ringing" id="big">
+    <div class="who"><div class="ph p1"><div class="wa">✆</div></div><div><div class="nm">שאולי פריזל</div><div class="sub">נייד · 050-1234567</div></div></div>
+    <div class="btns"><div class="b no" onclick="hang()">✕ נתק</div><div class="b yes" onclick="ans()">📞 ענה</div></div>
+  </div>
+  <div class="ring glass" id="ring" style="display:none" onclick="open_()"></div>
+  <div class="live glass" id="live" style="display:none" onclick="alert('פותח את מסך השיחה המלא')"><span class="g" id="tm">0:00</span><div class="ph p1"></div></div>
+</div>
+<div class="demo">
+  <button onclick="up()">⬆ החלק למעלה</button>
+  <button onclick="reset()">↺ מההתחלה</button>
+</div>
+
+<script>
+  let t=null,sec=0,y0=null;
+  big.addEventListener('pointerdown',e=>{y0=e.clientY});
+  window.addEventListener('pointerup',e=>{if(y0!==null&&y0-e.clientY>30)up();y0=null});
+  function up(){big.style.display='none';ring.style.display='block'}
+  function open_(){ring.style.display='none';big.style.display='block'}
+  function ans(){big.style.display='none';ring.style.display='none';live.style.display='flex';sec=0;clearInterval(t);t=setInterval(()=>{sec++;tm.textContent=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')},1000)}
+  function hang(){big.style.display='none';ring.style.display='none'}
+  function reset(){clearInterval(t);live.style.display='none';ring.style.display='none';big.style.display='block';tm.textContent='0:00'}
+</script>
+</body>
+</html>

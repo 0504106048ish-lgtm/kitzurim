@@ -367,13 +367,20 @@ object LivePill {
     private val foldCall = Runnable { if (kind == "call" && callExpanded) callCompact?.invoke() }
     private var callExpanded = false
     private var callCompact: (() -> Unit)? = null
+    /** החלקה למעלה על כרטיס השיחה הנכנסת (של קיצורים): מכווצת לעיגול סביב המצלמה. null = אי אפשר להחליק */
+    private var callSwipe: (() -> Unit)? = null
 
     /**
      * שיחה נכנסת: הגלולה יוצאת מהמצלמה ונפתחת לכרטיס בצבעים של המתקשר (מהתמונה שלו): תמונה, שם, דחה וענה.
      * אחרי 5 שניות, או בנגיעה במסך, הכרטיס מתקפל לשורה הקטנה (השם, דחה וענה) והטלפון ממשיך לצלצל.
      * הקשה על השורה הקטנה פותחת את הכרטיס שוב.
      */
-    fun showCall(key: String, name: String, decline: PendingIntent?, answer: PendingIntent?, photo: Bitmap? = null, expanded: Boolean = true, force: Boolean = false, onBlock: (() -> Unit)? = null) {
+    fun showCall(
+        key: String, name: String, decline: PendingIntent?, answer: PendingIntent?, photo: Bitmap? = null,
+        expanded: Boolean = true, force: Boolean = false, onBlock: (() -> Unit)? = null,
+        /** שיחה של קיצורים כשאתה במסך אחר: שורה קטנה (מספר / "לא שמור"), ההודעה האחרונה שלו, והאם התמונה מוואטסאפ */
+        sub: String? = null, lastMsg: String? = null, waPhoto: Boolean = false,
+    ) {
         // אותה שיחה שכבר מוצגת (ההתראה התעדכנה): לא פותחים שוב את הכרטיס אחרי שהתקפל
         if (expanded && !force && kind == "call" && callKey == key) return
         if (expanded && callKey != key) FaceDown.noteCall(key, name)
@@ -388,15 +395,27 @@ object LivePill {
         val green = Color.rgb(34, 197, 94)
         val red = Color.rgb(229, 72, 77)
         callExpanded = expanded
-        callCompact = { instantNext = true; showCall(key, name, decline, answer, pic, expanded = false, onBlock = onBlock) }
-        ringArgs = { showCall(key, name, decline, answer, pic, expanded = true, force = true, onBlock = onBlock) }
-        fun doAnswer() { runCatching { answer?.send() }; onOutside = null; hide() }
-        fun doDecline() { runCatching { decline?.send() }; onOutside = null; hide() }
+        callCompact = { instantNext = true; showCall(key, name, decline, answer, pic, expanded = false, onBlock = onBlock, sub = sub, lastMsg = lastMsg, waPhoto = waPhoto) }
+        ringArgs = { showCall(key, name, decline, answer, pic, expanded = true, force = true, onBlock = onBlock, sub = sub, lastMsg = lastMsg, waPhoto = waPhoto) }
+        fun doAnswer() { runCatching { answer?.send() }; onOutside = null; callSwipe = null; hide() }
+        fun doDecline() { runCatching { decline?.send() }; onOutside = null; callSwipe = null; hide() }
+        // שיחה של קיצורים כשאתה במסך אחר: כרטיס גדול שנשאר (לא מתקפל לבד), מסגרת ירוקה מהבהבת,
+        // החלקה למעלה מכווצת לעיגול קטן סביב המצלמה (הטלפון ממשיך לצלצל), הקשה עליו פותחת שוב
+        val own = key == Calls.RING_KEY
+        val ringGreen = Color.rgb(42, 212, 154)
+        callSwipe = if (own && expanded) ({ callCompact?.invoke(); Unit }) else null
+        if (!expanded && own) {
+            onOutside = null
+            show("call", 320, ringGreen, null, onTap = { ringArgs?.invoke() }) { ctx, _, right ->
+                right.addView(withAppBadge(ctx, if (pic != null) avatar(ctx, pic) else letter(ctx, name, cols.first), null))
+            }
+            blinkRing(ringGreen)
+            return
+        }
         if (!expanded) {
             // גלולה עם השם שמהבהבת (מסגרת ירוקה שנדלקת ונכבית), כדי שתשים לב לשיחה.
             // הקשה עליה פותחת למעלה את כרטיס השיחה (תמונה, שם, ענה ודחה), והאפליקציה שהיית בה נשארת מתחת
             onOutside = null
-            val ringGreen = Color.rgb(42, 212, 154)
             show("call", 320, ringGreen, null, onTap = { ringArgs?.invoke() }) { ctx, left, right ->
                 left.addView(label(ctx, "שיחה נכנסת", 11.5f, Color.argb(200, 255, 255, 255)))
                 right.addView(label(ctx, "📞 $name", 12.5f, Color.WHITE, bold = true))
@@ -437,21 +456,34 @@ object LivePill {
             // שיחת וואטסאפ כשהחסימה דלוקה: "חסום" בשקט (מעכשיו הוא לא יצלצל, ואצלו ימשיך לצלצל כאילו לא ענית)
             if (onBlock != null) addView(bigBtn(R.drawable.ic_c_close, "חסום", Color.rgb(60, 64, 76), false) { onBlock(); onOutside = null; hide() }, LinearLayout.LayoutParams(0, -2, 0.8f).apply { marginStart = (8 * d).toInt() })
         }
-        // נגיעה במסך מחוץ לכרטיס: מתקפל לשורה הקטנה (הטלפון ממשיך לצלצל)
-        onOutside = { callCompact?.invoke() }
-        show("call", 320, cols.first, null, onTap = null, extra = card) { ctx, left, right ->
-            left.addView(label(ctx, "שיחה נכנסת", 11.5f, Color.argb(200, 255, 255, 255)))
-            right.addView(withAppBadge(ctx, if (pic != null) avatar(ctx, pic) else letter(ctx, name, cols.first), null))
+        // "מי מתקשר?": ההודעה האחרונה שלו (בירוק) מעל הכפתורים
+        val extraView: View = if (own && !lastMsg.isNullOrBlank()) LinearLayout(ctx0).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label(ctx0, "💬 $lastMsg", 11.5f, Color.rgb(143, 240, 204)).apply {
+                textDirection = View.TEXT_DIRECTION_RTL
+                gravity = Gravity.RIGHT
+                setSingleLine(true)
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding((14 * d).toInt(), 0, (14 * d).toInt(), (4 * d).toInt())
+            }, LinearLayout.LayoutParams(-1, -2))
+            addView(card, LinearLayout.LayoutParams(-1, -2))
+        } else card
+        // נגיעה במסך מחוץ לכרטיס: מתקפל לשורה הקטנה (הטלפון ממשיך לצלצל).
+        // בשיחה של קיצורים במסך אחר: לא, אתה ממשיך לעבוד מתחת, ומכווצים בהחלקה למעלה
+        onOutside = if (own) null else ({ callCompact?.invoke(); Unit })
+        show("call", 320, if (own) ringGreen else cols.first, null, onTap = null, extra = extraView) { ctx, left, right ->
+            left.addView(label(ctx, if (own) sub ?: "שיחה נכנסת" else "שיחה נכנסת", 11.5f, Color.argb(200, 255, 255, 255)))
+            right.addView(withAppBadge(ctx, if (pic != null) avatar(ctx, pic) else letter(ctx, name, cols.first), if (own && waPhoto) "com.whatsapp" else null))
             right.addView(label(ctx, name, 13f, Color.WHITE, bold = true).apply { setPadding((6 * d).toInt(), 0, 0, 0) }, 0)
         }
         // הצבעים של המתקשר: הילה בתוך הכרטיס ומסגרת בצבע שלו
         (bg?.background as? GlassDrawable)?.let { g ->
             g.glowA = cols.first
             g.glowB = cols.second
-            g.setStroke((1.5f * d).toInt(), cols.first)
+            g.setStroke((1.5f * d).toInt(), if (own) ringGreen else cols.first)
             g.invalidateSelf()
         }
-        main.postDelayed(foldCall, 5000)
+        if (own) blinkRing(ringGreen) else main.postDelayed(foldCall, 5000)
     }
 
     /** המסגרת של גלולת השיחה הנכנסת מהבהבת, עד שהגלולה מתחלפת (ענית, דחית, נפתח הכרטיס) */
@@ -466,7 +498,7 @@ object LivePill {
             addUpdateListener { a ->
                 if (bg !== v || kind != "call") { a.cancel(); return@addUpdateListener }
                 val f = a.animatedValue as Float
-                g.setStroke((2f * d).toInt(), Color.argb((255 * f).toInt(), Color.red(color), Color.green(color), Color.blue(color)))
+                g.ring = Color.argb((255 * f).toInt(), Color.red(color), Color.green(color), Color.blue(color))
                 g.invalidateSelf()
             }
             start()
@@ -480,6 +512,7 @@ object LivePill {
         if (key == callKey) {
             callKey = null
             onOutside = null
+            callSwipe = null
             main.removeCallbacks(foldCall)
             if (kind == "call") hide()
         }
@@ -2225,13 +2258,16 @@ object LivePill {
 
         // החלקה למעלה סוגרת (חוץ משיחה, שלא תיסגר בטעות)
         // (תפריט השיחה: החלקה למעלה סוגרת אותו לגלולה הקטנה, השיחה עצמה נשארת)
-        val root: FrameLayout = if (newKind in CALL_KINDS && newKind != "callmenu") FrameLayout(s) else SwipeUpFrame(s) {
+        // (שיחה נכנסת של קיצורים כשאתה במסך אחר: החלקה למעלה מכווצת לעיגול סביב המצלמה, השיחה ממשיכה לצלצל)
+        val swipeCall = if (newKind == "call") callSwipe else null
+        val root: FrameLayout = if (newKind in CALL_KINDS && newKind != "callmenu" && swipeCall == null) FrameLayout(s) else SwipeUpFrame(s) {
             if (kind == newKind) {
-                if (newKind == "callmenu") collapseMenu() else { menuOpen = false; hide() }
+                if (swipeCall != null) swipeCall()
+                else if (newKind == "callmenu") collapseMenu() else { menuOpen = false; hide() }
             }
         }
         // החלקה לצדדים על הגלולה הפתוחה: כמו על החור (למשל עוד שיר הבא)
-        if (newKind != "callmenu") (root as? SwipeUpFrame)?.onSideSwipe = { right -> NotchOverlay.pillSideSwipe(right) }
+        if (newKind != "callmenu" && newKind !in CALL_KINDS) (root as? SwipeUpFrame)?.onSideSwipe = { right -> NotchOverlay.pillSideSwipe(right) }
         // רק הרקע נמתח; התוכן כבר בגודל הסופי ורק מופיע, כדי שהטקסט לא יקפוץ בזמן המתיחה
         val b = View(s).apply {
             background = GlassDrawable(d).apply {
@@ -3552,10 +3588,26 @@ class GlassDrawable(private val d: Float) : GradientDrawable() {
             rim.set(bounds.left + 0.6f * d, bounds.top + 0.6f * d, bounds.right - 0.6f * d, bounds.bottom - 0.6f * d)
             val rr = (cornerRadius - 0.6f * d).coerceAtLeast(0f).coerceAtMost(rim.height() / 2f)
             c.drawRoundRect(rim, rr, rr, rimPaint)
+            drawRing(c)
             return
         }
         c.drawRoundRect(rect, r, r, shine)
         c.drawRoundRect(rect, r, r, edge)
+        drawRing(c)
+    }
+
+    /** מסגרת צבעונית שמהבהבת (שיחה נכנסת): גם בזכוכית, שבה אין מסגרת רגילה. 0 = בלי */
+    var ring = 0
+    private val ringPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 2f * d
+    }
+    private fun drawRing(c: android.graphics.Canvas) {
+        if (ring == 0) return
+        ringPaint.color = ring
+        rim.set(bounds.left + d, bounds.top + d, bounds.right - d, bounds.bottom - d)
+        val rr = (cornerRadius - d).coerceAtLeast(0f).coerceAtMost(rim.height() / 2f)
+        c.drawRoundRect(rim, rr, rr, ringPaint)
     }
 }
 
