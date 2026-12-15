@@ -713,6 +713,44 @@ object LivePill {
     /** תפריט השיחה: שם, זמן, וכפתורים מההתראה של השיחה (השתקה, ניתוק, רמקול) */
     /** כמה זמן תפריט השיחה (השתק, נתק, רמקול) פתוח לפני שהוא מתכווץ לגלולה הקטנה */
     private var menuMs = 5000L
+    /** תפריט השיחה בגודל הכרטיס של השיחה הנכנסת (אחרי שענית מהכרטיס), עם כפתורים גדולים */
+    private var bigMenu = false
+
+    /** כפתור גדול בכרטיס אחרי שענית: סמל ומילה, בצורת גלולה */
+    private fun bigMenuBtn(ctx: Context, icon: Int, text: String, bg: Int, onClick: () -> Unit): LinearLayout {
+        val d = ctx.resources.displayMetrics.density
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            tag = bg
+            setPadding(0, (9 * d).toInt(), 0, (9 * d).toInt())
+            addView(ImageView(ctx).apply { setImageResource(icon); setColorFilter(Color.WHITE) }, LinearLayout.LayoutParams((17 * d).toInt(), (17 * d).toInt()))
+            addView(label(ctx, "  $text", 14f, Color.WHITE, bold = true))
+            setOnClickListener { onClick() }
+            setBigOn(this, false)
+        }
+    }
+
+    /** כפתור גדול דלוק (השתק / רמקול): לבן עם סמל ומילה כהים */
+    private fun setBigOn(v: LinearLayout, on: Boolean) {
+        val d = v.resources.displayMetrics.density
+        val bg = v.tag as? Int ?: Color.rgb(42, 47, 58)
+        val glass = bg == Color.rgb(42, 47, 58)
+        v.background = GradientDrawable().apply {
+            cornerRadius = 18 * d
+            when {
+                on -> setColor(Color.WHITE)
+                glass -> { setColor(Color.argb(40, 255, 255, 255)); setStroke((1 * d).toInt().coerceAtLeast(1), Color.argb(70, 255, 255, 255)) }
+                else -> setColor(bg)
+            }
+        }
+        val fg = if (on) Color.rgb(10, 12, 16) else Color.WHITE
+        for (i in 0 until v.childCount) when (val c = v.getChildAt(i)) {
+            is ImageView -> c.setColorFilter(fg)
+            is TextView -> c.setTextColor(fg)
+        }
+    }
 
     /**
      * הקשה על גלולת השיחה הקטנה: בשיחה של קיצורים, מסך השיחה המלא נפתח.
@@ -728,8 +766,10 @@ object LivePill {
         callSwipe = null
         menuOpen = true
         menuMs = 10_000L
+        bigMenu = true
         growNext = true
         showCallMenu()
+        bigMenu = false
         growNext = false
         if (kind != "callmenu") { menuOpen = false; menuMs = 5000L; hide() }
     }
@@ -987,16 +1027,23 @@ object LivePill {
         // הקשה על השם והזמן: מסך השיחה המלא
         who.setOnClickListener { openFullCall() }
         val row = mutableListOf<View>()
+        // אחרי שענית מהכרטיס: אותו גודל כמו הכרטיס של השיחה הנכנסת, עם כפתורים גדולים (סמל ומילה)
+        val big = bigMenu
+        fun makeBtn(icon: Int, text: String, bg: Int, wide: Boolean, onClick: () -> Unit): View =
+            if (big) bigMenuBtn(s, icon, text, bg, onClick) else thinBtn(s, icon, bg, wide, onClick)
+        fun setOn(v: View, on: Boolean) {
+            if (v is ImageView) setBtnOn(v, on) else if (v is LinearLayout) setBigOn(v, on)
+        }
         // כפתור: קודם מה שיש בהתראה של השיחה, ואם אין, קיצורים עושה את זה בעצמה
-        fun btn(icon: Int, bg: Int, wide: Boolean, a: Notification.Action?, after: ((ImageView) -> Unit)? = null, own: () -> Unit): ImageView {
-            lateinit var v: ImageView
-            v = thinBtn(s, icon, bg, wide) {
+        fun btn(icon: Int, text: String, bg: Int, wide: Boolean, a: Notification.Action?, after: ((View) -> Unit)? = null, own: () -> Unit): View {
+            lateinit var v: View
+            v = makeBtn(icon, text, bg, wide) {
                 // מאנדרואיד 14 כפתור של התראה ששולחים מהרקע נחסם בשקט, אז מאשרים במפורש
                 val sent = a != null && sendAction(a.actionIntent)
                 if (!sent) runCatching { own() }
                 after?.invoke(v)
                 main.removeCallbacks(autoClose)
-                main.postDelayed(autoClose, 5000)
+                main.postDelayed(autoClose, if (big) 10_000L else 5000L)
             }
             return v
         }
@@ -1015,21 +1062,21 @@ object LivePill {
         }
         // השתקה / רמקול: מנסים דרך הכפתור של ההתראה, בודקים אחרי רגע אם המצב באמת השתנה,
         // ואם לא: מנסים ישירות, ואם גם זה לא עבד פותחים את מסך השיחה של הטלפון (שם זה תמיד עובד)
-        fun toggle(icon: Int, words: List<String>, read: () -> Boolean, direct: () -> Unit): ImageView {
-            lateinit var v: ImageView
-            v = thinBtn(s, icon, dark, false) {
+        fun toggle(icon: Int, text: String, words: List<String>, read: () -> Boolean, direct: () -> Unit): View {
+            lateinit var v: View
+            v = makeBtn(icon, text, dark, false) {
                 val before = read()
                 val a = if (own) null else callAction(words)
                 if (own) runCatching { direct() } else if (a == null || !sendAction(a.actionIntent)) runCatching { direct() }
                 main.postDelayed({
                     if (read() != before || own) {
-                        setBtnOn(v, read())
+                        setOn(v, read())
                         return@postDelayed
                     }
                     // הכפתור של ההתראה לא שינה כלום: מנסים ישירות
                     if (a != null) runCatching { direct() }
                     main.postDelayed({
-                        setBtnOn(v, read())
+                        setOn(v, read())
                         if (read() == before) {
                             menuOpen = false
                             hide()
@@ -1039,15 +1086,15 @@ object LivePill {
                     }, 450)
                 }, 700)
                 main.removeCallbacks(autoClose)
-                main.postDelayed(autoClose, 5000)
+                main.postDelayed(autoClose, if (big) 10_000L else 5000L)
             }
-            setBtnOn(v, read())
+            setOn(v, read())
             return v
         }
-        row.add(toggle(R.drawable.ic_c_mute, listOf("השתק", "מיקרופון", "mute"), ::micMuted) {
+        row.add(toggle(R.drawable.ic_c_mute, "השתק", listOf("השתק", "מיקרופון", "mute"), ::micMuted) {
             if (own) Calls.toggleMute() else audio?.let { it.isMicrophoneMute = !it.isMicrophoneMute }
         })
-        row.add(btn(R.drawable.ic_c_hang, Color.rgb(229, 72, 77), true, null) {
+        row.add(btn(R.drawable.ic_c_hang, "נתק", Color.rgb(229, 72, 77), true, null) {
             val call = Calls.main()
             if (call != null) {
                 Calls.hangup(call)
@@ -1065,12 +1112,46 @@ object LivePill {
             menuOpen = false
             hide()
         })
-        row.add(toggle(R.drawable.ic_c_speaker, listOf("רמקול", "speaker"), ::onSpeaker) {
+        row.add(toggle(R.drawable.ic_c_speaker, "רמקול", listOf("רמקול", "speaker"), ::onSpeaker) {
             if (own) Calls.toggleSpeaker() else audio?.let { it.isSpeakerphoneOn = !it.isSpeakerphoneOn }
         })
         // הקשה על הכרטיס (לא על כפתור): מסך השיחה המלא
         val ms = menuMs
         menuMs = 5000L
+        if (big) {
+            // אותו כרטיס כמו של השיחה הנכנסת: למעלה התמונה והשם (מימין לחור) והזמן (משמאל לו),
+            // ומתחת שלושה כפתורים גדולים: השתק, רמקול, נתק
+            who.removeView(time)
+            time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            time.setTypeface(time.typeface, Typeface.BOLD)
+            val pic = ownCall?.let { c -> runCatching { Calls.photo(s, c) }.getOrNull() }
+            val cols = artColors(pic) ?: songColors(shown)
+            val btns = LinearLayout(s).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                setPadding((10 * d).toInt(), (4 * d).toInt(), (10 * d).toInt(), (2 * d).toInt())
+                // משמאל לימין: נתק, רמקול, השתק (כמו "דחה" משמאל ו"ענה" מימין)
+                listOf(row[1], row[2], row[0]).forEachIndexed { i, v ->
+                    addView(v, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = (8 * d).toInt() })
+                }
+            }
+            show("callmenu", 320, green, ms, onTap = { openFullCall() }, extra = btns) { ctx, left, right ->
+                left.addView(time)
+                right.addView(if (pic != null) avatar(ctx, pic) else letter(ctx, shown, cols.first))
+                right.addView(label(ctx, shown, 13f, Color.WHITE, bold = true).apply {
+                    setPadding((6 * d).toInt(), 0, 0, 0)
+                    setSingleLine(true)
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }, 0)
+            }
+            (bg?.background as? GlassDrawable)?.let { g ->
+                g.glowA = cols.first
+                g.glowB = cols.second
+                g.invalidateSelf()
+            }
+            timerText = time
+            return
+        }
         show("callmenu", 300, green, ms, onTap = { openFullCall() }) { _, left, right ->
             row.forEach { left.addView(it) }
             right.addView(who)
