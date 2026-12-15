@@ -812,9 +812,10 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                     2 -> "אין מועדפים. מסמנים ⭐ באנשי הקשר של סמסונג"
                     else -> "אין שיחות שלא נענו 👍"
                 }
-                // מספרים בלי שם ברשימה: כפתור שמזהה את כולם ב-Truecaller
+                // מספרים בלי שם ברשימה: כפתור שמזהה את כולם ב-Truecaller (רק מהיום האחרון, 24 שעות)
                 val unknownNums = remember(recents) {
-                    recents.filter { it.number.isNotBlank() && it.name == it.number }.map { it.number }.distinctBy { CallerId.key(it) }
+                    val since = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+                    recents.filter { it.number.isNotBlank() && it.name == it.number && it.date >= since }.map { it.number }.distinctBy { CallerId.key(it) }
                 }
                 val hasTc = remember { CallerId.installed(ctx) }
                 // התקנה חדשה: אנדרואיד חוסם את היסטוריית השיחות עד שקיצורים היא אפליקציית הטלפון.
