@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>דוגמה: גלישה מהמצלמה</title>
+<style>
+  body{margin:0;background:#0b100f;font-family:system-ui,"Segoe UI",Arial,sans-serif;color:#eee;padding:14px}
+  h2{font-size:16px;margin:20px 4px 4px;color:#7fe0bd}
+  p.n{color:#b9c9c3;font-size:13.5px;margin:2px 4px 8px;line-height:1.5}
+  .phone{width:360px;height:220px;border-radius:30px;position:relative;overflow:hidden;background:linear-gradient(#fff 0 50px,#f1f1f5 50px)}
+  .hole{position:absolute;top:13px;left:50%;width:14px;height:14px;margin-left:-7px;background:#000;border-radius:50%;z-index:9}
+  .bg{position:absolute;top:6px;left:50%;transform:translateX(-50%);height:28px;border-radius:14px;
+    background:linear-gradient(rgba(30,33,42,.92),rgba(8,9,13,.92));border:1.5px solid #2ad49a}
+  .row{position:absolute;top:6px;left:50%;height:28px;display:flex;align-items:center;font-size:13px;white-space:nowrap;transform:translateX(-50%)}
+  .side{display:flex;align-items:center;gap:6px}
+  .L{justify-content:flex-end}
+  .gap{width:26px}
+  .tm{color:#2ad49a;font-weight:700;font-variant-numeric:tabular-nums}
+  .av{width:20px;height:20px;border-radius:50%;background:#25d366;color:#04261a;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center}
+  .extra{position:absolute;top:36px;left:18px;right:18px;transform-origin:50% 0}
+  .b{flex:1;text-align:center;padding:7px 0;border-radius:18px;font-weight:700;font-size:13px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.28);color:#fff}
+  .end{background:#e5484d;border-color:transparent}
+  .demo{display:flex;gap:8px;margin:8px 4px}
+  .demo button{background:#24423a;color:#cfeee2;border:0;border-radius:14px;padding:8px 12px;font-size:13px;cursor:pointer}
+</style>
+</head>
+<body>
+
+<h2>1. גלולת השיחה הקטנה → הודעה → בחזרה</h2>
+<p class="n">הזמן נבלע במצלמה, הגלולה נמתחת, וההודעה יוצאת מתוך המצלמה: השם ימינה וההודעה שמאלה. בסוף ההפך: ההודעה נבלעת והזמן יוצא מהמצלמה.</p>
+<div class="phone"><div class="hole"></div><div class="bg" id="b1"></div><div class="row" id="r1"></div></div>
+<div class="demo"><button onclick="run(1)">▶ נגן</button></div>
+
+<h2>2. כרטיס השיחה (שליש מסך) → הודעה → בחזרה</h2>
+<p class="n">הכפתורים והשם נבלעים למעלה אל המצלמה, הכרטיס מתכווץ לגלולה, וההודעה יוצאת מהמצלמה. אחריה חוזרת הגלולה הקטנה של השיחה.</p>
+<div class="phone"><div class="hole"></div><div class="bg" id="b2"></div><div class="row" id="r2"></div><div class="extra" id="e2"></div></div>
+<div class="demo"><button onclick="run(2)">▶ נגן</button></div>
+
+<script>
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const A=(el,fr,o)=>el.animate(fr,Object.assign({fill:'forwards'},o)).finished;
+const SIDE_CALL=38, SIDE_MSG=150;
+function rowHTML(side,l,r){return `<div class="side L" style="width:${side}px">${l}</div><div class="gap"></div><div class="side" style="width:${side}px">${r}</div>`}
+const CALL=()=>rowHTML(SIDE_CALL,'<span class="tm">2:14</span>','<span>📞</span>');
+const MSG=rowHTML(SIDE_MSG,'<span style="color:#dfe4ea">מתי אתה מגיע? 🙂</span>','<span style="font-weight:700">דני</span><span class="av">ד</span>');
+function W(side){return side*2+26+24}
+async function swallow(row,extra){
+  const parts=[...row.children].filter(c=>!c.classList.contains('gap'));
+  const anims=parts.map((c,i)=>A(c,[{transform:'none',opacity:1},{transform:`translateX(${i===0?60:-60}px) scale(.2)`,opacity:0}],{duration:200,easing:'ease-in'}));
+  if(extra) anims.push(A(extra,[{transform:'none',opacity:1},{transform:'scale(.3)',opacity:0}],{duration:200,easing:'ease-in'}));
+  await Promise.all(anims);
+}
+async function emerge(row){
+  const parts=[...row.children].filter(c=>!c.classList.contains('gap'));
+  await Promise.all(parts.map((c,i)=>A(c,[{transform:`translateX(${i===0?70:-70}px) scale(.3)`,opacity:0},{transform:'none',opacity:1}],{duration:380,easing:'cubic-bezier(.15,.85,.3,1)'})));
+}
+async function resize(bg,w1,h1,w2,h2){await A(bg,[{width:w1+'px',height:h1+'px'},{width:w2+'px',height:h2+'px'}],{duration:420,easing:'cubic-bezier(.34,1.3,.5,1)'})}
+async function run(k){
+  const bg=document.getElementById('b'+k),row=document.getElementById('r'+k),ex=document.getElementById('e'+k);
+  bg.getAnimations().forEach(a=>a.cancel());
+  if(k===1){bg.style.width=W(SIDE_CALL)+'px';bg.style.height='28px';bg.style.borderRadius='14px';row.innerHTML=CALL();}
+  else{
+    bg.style.width='340px';bg.style.height='112px';bg.style.borderRadius='22px';
+    row.innerHTML=rowHTML(150,'<span class="tm" style="font-size:14px">2:14</span>','<span class="av" style="width:24px;height:24px;background:#ff8a3d;color:#fff">ש</span>');
+    ex.style.opacity=1;ex.getAnimations().forEach(a=>a.cancel());
+    ex.innerHTML='<div style="font-size:20px;font-weight:800;text-align:right">שמחה שור</div><div style="display:flex;gap:8px;margin-top:8px"><div class="b end">✕ נתק</div><div class="b">🔊 רמקול</div><div class="b">🔇 השתק</div></div>';
+  }
+  await wait(700);
+  await swallow(row,k===2?ex:null);
+  const w0=parseFloat(bg.style.width),h0=parseFloat(bg.style.height);
+  row.innerHTML=MSG;[...row.children].forEach(c=>c.style.opacity=0);
+  if(k===2) bg.style.borderRadius='14px';
+  const rs=resize(bg,w0,h0,W(SIDE_MSG),28);
+  await wait(160);await emerge(row);await rs;
+  await wait(2400);
+  await swallow(row);
+  row.innerHTML=CALL();[...row.children].forEach(c=>c.style.opacity=0);
+  const rs2=resize(bg,W(SIDE_MSG),28,W(SIDE_CALL),28);
+  await wait(160);await emerge(row);await rs2;
+}
+run(1);setTimeout(()=>run(2),300);
+</script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>דוגמה: מעבר בין השיחה להודעה</title>
+<style>
+  body{margin:0;background:#0b100f;font-family:system-ui,"Segoe UI",Arial,sans-serif;color:#eee;padding:14px}
+  h2{font-size:16px;margin:20px 4px 4px;color:#7fe0bd}
+  p.n{color:#b9c9c3;font-size:13.5px;margin:2px 4px 8px;line-height:1.5}
+  .phone{width:360px;height:120px;border-radius:30px;position:relative;overflow:hidden;background:linear-gradient(#fff 0 50px,#f1f1f5 50px)}
+  .hole{position:absolute;top:13px;left:50%;width:14px;height:14px;margin-left:-7px;background:#000;border-radius:50%;z-index:9}
+  .pill{position:absolute;top:6px;left:50%;height:28px;border-radius:14px;overflow:hidden;
+    background:linear-gradient(rgba(30,33,42,.9),rgba(8,9,13,.9));border:1.5px solid #2ad49a;transform:translateX(-50%);perspective:400px}
+  .lay{position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between;font-size:13px;white-space:nowrap}
+  .callL{padding:0 9px}
+  .msgL{padding:0 6px 0 12px}
+  .msgL .l{flex:1;text-align:right;padding-left:26px;color:#dfe4ea}
+  .msgL .r{display:flex;align-items:center;gap:6px;font-weight:700}
+  .tm{color:#2ad49a;font-weight:700;font-variant-numeric:tabular-nums}
+  .av{width:20px;height:20px;border-radius:50%;background:#25d366;color:#04261a;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center}
+  .demo{display:flex;gap:8px;margin:8px 4px}
+  .demo button{background:#24423a;color:#cfeee2;border:0;border-radius:14px;padding:8px 12px;font-size:13px;cursor:pointer}
+</style>
+</head>
+<body>
+
+<h2>א. מתיחה רכה</h2>
+<p class="n">הגלולה נמתחת לצדדים ברכות (עם קפיצה קטנה בסוף), הזמן נמוג והשם וההודעה מופיעים. בחזרה: מתכווצת חזרה לגלולת השיחה.</p>
+<div class="phone"><div class="hole"></div><div class="pill" id="pa"></div></div>
+<div class="demo"><button onclick="run('a')">▶ נגן</button></div>
+
+<h2>ב. היפוך</h2>
+<p class="n">הגלולה מתהפכת כמו כרטיס (בזמן שהיא נמתחת), ומאחור מופיעה ההודעה. בחזרה מתהפכת שוב לשיחה.</p>
+<div class="phone"><div class="hole"></div><div class="pill" id="pb"></div></div>
+<div class="demo"><button onclick="run('b')">▶ נגן</button></div>
+
+<h2>ג. גלישה מהמצלמה</h2>
+<p class="n">הזמן "נבלע" לתוך המצלמה, הגלולה נמתחת, וההודעה גולשת החוצה מהמצלמה לשני הצדדים. בחזרה: ההודעה נבלעת והזמן יוצא שוב.</p>
+<div class="phone"><div class="hole"></div><div class="pill" id="pc"></div></div>
+<div class="demo"><button onclick="run('c')">▶ נגן</button></div>
+
+<h2>ד. צבע שזורם</h2>
+<p class="n">כמו א', ובנוסף המסגרת עוברת בגל מהירוק של השיחה לצבע של וואטסאפ (ובחזרה לירוק).</p>
+<div class="phone"><div class="hole"></div><div class="pill" id="pd"></div></div>
+<div class="demo"><button onclick="run('d')">▶ נגן</button></div>
+
+<script>
+const CALL_W=96, MSG_W=330;
+const callHTML=()=>'<div class="lay callL"><span class="tm">2:14</span><span>📞</span></div>';
+const msgHTML='<div class="lay msgL"><span class="l">מתי אתה מגיע? 🙂</span><span class="r">דני<span class="av">ד</span></span></div>';
+const spring='cubic-bezier(.34,1.45,.5,1)';
+function setup(p){p.style.transition='none';p.style.width=CALL_W+'px';p.style.borderColor='#2ad49a';p.style.boxShadow='none';p.innerHTML=callHTML();p.offsetWidth}
+function anim(el,frames,opts){return el.animate(frames,Object.assign({fill:'forwards'},opts)).finished}
+async function run(k){
+  const p=document.getElementById('p'+k);setup(p);
+  const call=p.firstChild;
+  p.insertAdjacentHTML('beforeend',msgHTML);const msg=p.lastChild;msg.style.opacity=0;
+  await new Promise(r=>setTimeout(r,500));
+  if(k==='a'||k==='d'){
+    if(k==='d') anim(p,[{borderColor:'#2ad49a'},{borderColor:'#25d366',boxShadow:'0 0 14px #25d36688'},{borderColor:'#25d366'}],{duration:600});
+    anim(call,[{opacity:1},{opacity:0}],{duration:160});
+    await anim(p,[{width:CALL_W+'px'},{width:MSG_W+'px'}],{duration:480,easing:spring});
+    await anim(msg,[{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:220});
+    await new Promise(r=>setTimeout(r,2600));
+    anim(msg,[{opacity:1},{opacity:0}],{duration:150});
+    if(k==='d') anim(p,[{borderColor:'#25d366'},{borderColor:'#2ad49a'}],{duration:500});
+    await anim(p,[{width:MSG_W+'px'},{width:CALL_W+'px'}],{duration:420,easing:spring});
+    await anim(call,[{opacity:0},{opacity:1}],{duration:200});
+  } else if(k==='b'){
+    anim(p,[{width:CALL_W+'px'},{width:MSG_W+'px'}],{duration:520,easing:spring});
+    await anim(call,[{transform:'rotateX(0)',opacity:1},{transform:'rotateX(90deg)',opacity:0}],{duration:220,easing:'ease-in'});
+    await anim(msg,[{transform:'rotateX(-90deg)',opacity:0},{transform:'rotateX(0)',opacity:1}],{duration:260,easing:'ease-out'});
+    await new Promise(r=>setTimeout(r,2600));
+    anim(p,[{width:MSG_W+'px'},{width:CALL_W+'px'}],{duration:460,easing:spring});
+    await anim(msg,[{transform:'rotateX(0)',opacity:1},{transform:'rotateX(90deg)',opacity:0}],{duration:200,easing:'ease-in'});
+    await anim(call,[{transform:'rotateX(-90deg)',opacity:0},{transform:'rotateX(0)',opacity:1}],{duration:240,easing:'ease-out'});
+  } else {
+    await anim(call,[{transform:'scale(1)',opacity:1},{transform:'scale(.2)',opacity:0}],{duration:200,easing:'ease-in'});
+    await anim(p,[{width:CALL_W+'px'},{width:MSG_W+'px'}],{duration:420,easing:spring});
+    const l=msg.querySelector('.l'),r=msg.querySelector('.r');msg.style.opacity=1;
+    anim(l,[{transform:'translateX(120px)',opacity:0},{transform:'none',opacity:1}],{duration:380,easing:'cubic-bezier(.2,.8,.2,1)'});
+    await anim(r,[{transform:'translateX(-120px)',opacity:0},{transform:'none',opacity:1}],{duration:380,easing:'cubic-bezier(.2,.8,.2,1)'});
+    await new Promise(r=>setTimeout(r,2600));
+    anim(l,[{transform:'none',opacity:1},{transform:'translateX(120px)',opacity:0}],{duration:260,easing:'ease-in'});
+    await anim(r,[{transform:'none',opacity:1},{transform:'translateX(-120px)',opacity:0}],{duration:260,easing:'ease-in'});
+    await anim(p,[{width:MSG_W+'px'},{width:CALL_W+'px'}],{duration:380,easing:spring});
+    await anim(call,[{transform:'scale(.2)',opacity:0},{transform:'scale(1)',opacity:1}],{duration:220,easing:'ease-out'});
+  }
+}
+['a','b','c','d'].forEach(k=>setup(document.getElementById('p'+k)));
+</script>
+</body>
+</html>

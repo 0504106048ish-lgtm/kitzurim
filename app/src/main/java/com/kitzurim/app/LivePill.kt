@@ -65,7 +65,65 @@ object LivePill {
     /** כמה קטן העיגול שיוצא מהחור ונכנס אליו (יחסית לגובה הגלולה): בגודל החור שרואים */
     private var holeScale = 0.4f
     private val main = Handler(Looper.getMainLooper())
-    private val autoClose = Runnable { if (kind == "callmenu") collapseMenu() else hide() }
+    private val autoClose = Runnable {
+        when {
+            kind == "callmenu" -> collapseMenu()
+            // הודעה שהגיעה בזמן שיחה: נבלעת במצלמה, והגלולה של השיחה יוצאת ממנה שוב
+            kind == "msg" && msgFromCall && callOngoing() -> backToCall()
+            else -> hide()
+        }
+    }
+
+    // ---------- מעבר בין השיחה להודעה: גלישה מהמצלמה ----------
+    /** הגלולה הבאה: התוכן יוצא מתוך המצלמה לשני הצדדים (במקום להופיע במקום) */
+    private var camNext = false
+    /** ההודעה שמוצגת הגיעה בזמן שיחה: כשהיא נגמרת חוזרים לגלולה של השיחה דרך המצלמה */
+    private var msgFromCall = false
+    /** באמצע בליעה למצלמה: השעון של השיחה לא מצייר בינתיים */
+    private var swapping = false
+    private var lastInCallAt = 0L
+    private var lastInCallSecs = 0
+    private fun callOngoing() = SystemClock.elapsedRealtime() - lastInCallAt < 2500
+
+    /** התוכן שעל המסך (הזמן, השם, הכפתורים) נבלע לתוך המצלמה, ואז then */
+    private fun camSwap(then: () -> Unit) {
+        val p = pill
+        if (p == null || bg == null || window == null) { then(); return }
+        main.removeCallbacks(autoClose)
+        swapping = true
+        val holeX = p.width / 2f
+        for (i in 0 until p.childCount) {
+            val c = p.getChildAt(i)
+            c.animate().cancel()
+            c.pivotX = c.width / 2f
+            c.pivotY = c.height / 2f
+            c.animate().translationX(holeX - (c.left + c.width / 2f)).scaleX(0.2f).scaleY(0.2f).alpha(0f)
+                .setStartDelay(0).setDuration(200).setInterpolator(AccelerateInterpolator(1.4f)).start()
+        }
+        // כרטיס (שליש מסך): מה שמתחת לשורה העליונה עולה ונבלע גם הוא
+        extra?.let { e ->
+            e.animate().cancel()
+            e.pivotX = e.width / 2f; e.pivotY = 0f
+            e.animate().scaleX(0.3f).scaleY(0.3f).alpha(0f).setDuration(200).setInterpolator(AccelerateInterpolator(1.4f)).start()
+        }
+        body?.animate()?.alpha(0f)?.setDuration(150)?.start()
+        main.postDelayed({ swapping = false; then() }, 210)
+    }
+
+    /** ההודעה נגמרה ועדיין בשיחה: נבלעת במצלמה, הגלולה מתכווצת, והזמן יוצא מהמצלמה */
+    private fun backToCall() {
+        msgFromCall = false
+        camSwap {
+            if (kind != "msg") return@camSwap
+            kind = null
+            camNext = true
+            growNext = true
+            runCatching { inCall(lastInCallSecs) }
+            camNext = false
+            growNext = false
+            if (kind == null && window != null) hide()
+        }
+    }
 
     /** תפריט השיחה נסגר (לבד, בנגיעה מחוץ לו או בהקשה עליו): מתכווץ ישר לגלולה הקטנה, בלי להיכנס לחור */
     private fun collapseMenu() {
@@ -92,6 +150,26 @@ object LivePill {
         if (kind == "call" || kind == "dial") return
         // תפריט השיחה פתוח (השתק, נתק, רמקול): ההודעה מחליפה אותו, ואחריה חוזר הסימן הקטן של השיחה
         if (kind == "callmenu") menuOpen = false
+        // בזמן שיחה: הזמן (או הכרטיס) נבלע במצלמה, הגלולה נמתחת, וההודעה יוצאת מתוך המצלמה לשני הצדדים.
+        // כשההודעה נגמרת: ההפך, והגלולה של השיחה חוזרת
+        val fromCall = !fromRing && kind != "msg" && callOngoing()
+        if (fromCall) {
+            msgFromCall = true
+            camSwap {
+                camNext = true
+                growNext = true
+                showMessageNow(sender, text, color, open, fromRing, msg, burst)
+                camNext = false
+                growNext = false
+            }
+            return
+        }
+        if (kind != "msg") msgFromCall = false
+        showMessageNow(sender, text, color, open, fromRing, msg, burst)
+    }
+
+    private fun showMessageNow(sender: String, text: String, color: Int, open: PendingIntent?, fromRing: Boolean, msg: LastMsg?, burst: Boolean) {
+        val s = NotchOverlay.service ?: return
         // עוד הודעה באותה שיחה בזמן שהגלולה שלה פתוחה: רק מתעדכנת במקום (המונה עולה), בלי לקפוץ מחדש
         if (burst && kind == "msg" && msg?.key != null && msg.key == shownKey) instantNext = true
         // הצבע של המסגרת: מתוך התמונה של מי ששלח (כל אחד נראה אחרת)
@@ -602,7 +680,12 @@ object LivePill {
     /** בזמן שיחה. נקראת כל שנייה. secondsFromAudio = מתי הטלפון נכנס למצב שיחה */
     fun inCall(secondsFromAudio: Int) {
         val s = NotchOverlay.service ?: return
+        // יש שיחה עכשיו (בשביל המעבר בין השיחה להודעה). 99 = קריאה פנימית, לא שעון אמיתי
+        lastInCallAt = SystemClock.elapsedRealtime()
+        if (secondsFromAudio != 99) lastInCallSecs = secondsFromAudio
         if (!demoMode && (!NotchPrefs.pill(s) || !NotchPrefs.pillCalls(s))) return
+        // באמצע בליעה למצלמה (מעבר להודעה או ממנה): לא מציירים את השיחה עכשיו
+        if (swapping) return
         // הודעה, קוד או העתקה מוצגים עכשיו מעל השיחה: מחכים שייסגרו, ואז הסימן של השיחה חוזר לבד
         if (kind == "msg" || kind == "code" || kind == "clip") return
         // מסך השיחה של קיצורים פתוח: אין צורך בגלולה
@@ -1176,6 +1259,9 @@ object LivePill {
     }
 
     fun callEnded() {
+        // השיחה נגמרה: הודעה שמוצגת עכשיו נסגרת רגיל (לא חוזרת לגלולה של שיחה)
+        lastInCallAt = 0L
+        msgFromCall = false
         callInfoKnown = false
         callName = null
         callScreen = null
@@ -2345,6 +2431,9 @@ object LivePill {
         // נמתחת מהגלולה שעל המסך: זוכרים את הגודל שלה, והיא נשארת עד שהחדשה מופיעה (בלי הבהוב)
         val from = if (growNext && !instant) bg?.let { if (it.width > 0) it.width to it.height else null } else null
         growNext = false
+        // התוכן יוצא מתוך המצלמה (מעבר בין השיחה להודעה)
+        val cam = camNext && !instant
+        camNext = false
         val oldWindow = if (from != null) window else null
         if (oldWindow != null) window = null
         removeNow()
@@ -2677,7 +2766,9 @@ object LivePill {
         val emergeMs = if (!spring && from == null && !instant && !quiet) (if (fast) 90L else 150L) else 0L
         val startW = from?.first ?: collapsedW
         val startH = from?.second ?: h
-        if (from != null) b.translationY = (h - startH) / 2f
+        // כרטיס גבוה (שליש מסך) שהופך לגלולה: מתכווץ למעלה אל המצלמה (הקצה העליון נשאר), לא לאמצע
+        val fromCard = from != null && startH > h * 1.5f
+        if (from != null) b.translationY = if (fromCard) 0f else (h - startH) / 2f
         if (emergeMs > 0) {
             b.pivotX = collapsedW / 2f
             b.pivotY = h / 2f
@@ -2738,7 +2829,7 @@ object LivePill {
                 lp.height = if (from != null) {
                     // מהגובה של הגלולה הקודמת לגובה החדש, ונשארת ממורכזת על החור
                     val hh = (startH + (h - startH) * f.coerceAtMost(1f)).toInt()
-                    b.translationY = (h - hh) / 2f
+                    b.translationY = if (fromCard) 0f else (h - hh) / 2f
                     hh
                 } else (h + (bodyH + extraH) * fh).toInt().coerceAtLeast(h)
                 b.layoutParams = lp
@@ -2771,8 +2862,22 @@ object LivePill {
         }
         val dl = if (instant) 0L else 1L
         val textDelay = if (from != null) 120L else 220L
-        left.animate().alpha(1f).setStartDelay(textDelay * dl + dropMs).setDuration(180 * dl).start()
-        right.animate().alpha(1f).setStartDelay(textDelay * dl + dropMs).setDuration(180 * dl).start()
+        if (cam) {
+            // יוצא מהמצלמה: כל צד מתחיל קטן וצמוד לחור, וגולש החוצה לצד שלו
+            val go = (gapW / 2f + side * 0.55f)
+            left.pivotX = leftW.toFloat(); left.pivotY = h / 2f
+            right.pivotX = 0f; right.pivotY = h / 2f
+            left.translationX = go; right.translationX = -go
+            left.scaleX = 0.3f; left.scaleY = 0.3f; right.scaleX = 0.3f; right.scaleY = 0.3f
+            listOf(left, right).forEach { v ->
+                v.animate().alpha(1f).translationX(0f).scaleX(1f).scaleY(1f)
+                    .setStartDelay(160L + dropMs).setDuration(380)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.8f)).start()
+            }
+        } else {
+            left.animate().alpha(1f).setStartDelay(textDelay * dl + dropMs).setDuration(180 * dl).start()
+            right.animate().alpha(1f).setStartDelay(textDelay * dl + dropMs).setDuration(180 * dl).start()
+        }
         body?.animate()?.alpha(1f)?.setStartDelay(340 + lensWait)?.setDuration(180)?.start()
         extra?.animate()?.alpha(1f)?.setStartDelay((if (fast) 200L else 360L) + lensWait)?.setDuration(160)?.start()
         this.extra = extra
@@ -2790,6 +2895,8 @@ object LivePill {
             if (window !== root) return@postDelayed
             left.animate().cancel(); right.animate().cancel(); extra?.animate()?.cancel()
             left.alpha = 1f; right.alpha = 1f; extra?.alpha = 1f
+            left.translationX = 0f; right.translationX = 0f
+            left.scaleX = 1f; left.scaleY = 1f; right.scaleX = 1f; right.scaleY = 1f
             if (b.alpha < 1f || b.scaleX < 1f) { b.animate().cancel(); b.scaleX = 1f; b.scaleY = 1f; b.alpha = 1f }
             val blp = b.layoutParams
             if (blp.width < targetW) { blp.width = targetW; blp.height = targetH; b.layoutParams = blp }
