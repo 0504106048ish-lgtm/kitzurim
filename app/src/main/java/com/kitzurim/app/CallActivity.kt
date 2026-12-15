@@ -695,20 +695,9 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
             // מקום למעלה (בתצוגה המקדימה יותר, כי שם יש מסגרת הסבר)
             Spacer(Modifier.height(if (v.ringing) top + 20.dp else top))
             if (v.ringing) Text(v.topText, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
-            // זמן השיחה (או "מחייג…" / "בהמתנה"): למעלה וגדול, שרואים במבט אחד
-            if (!v.ringing) {
-                Text(
-                    v.status,
-                    color = Color.White.copy(alpha = 0.92f),
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(16.dp))
-            }
+            // (זמן השיחה עבר אל מתחת לשם, בירוק: השם הוא הדבר הכי גדול במסך)
             Spacer(Modifier.height(if (v.ringing) 30.dp else 0.dp))
-            val nameSize by androidx.compose.animation.core.animateFloatAsState(if (keypad && !v.ringing) 26f else if (v.ringing) 32f else 34f, tween(300), label = "name")
+            val nameSize by androidx.compose.animation.core.animateFloatAsState(if (keypad && !v.ringing) 32f else if (v.ringing) 32f else 38f, tween(300), label = "name")
             // המספר עם קווים (054-840-0474)
             val shownNumber = v.number?.let { fmtPhone(it) }
             // כשאין שם (רק מספר): מציגים אותו עם קווים ומשמאל לימין, כדי ש"*8787" לא יתהפך ל"8787*"
@@ -716,7 +705,12 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
             // מספר ישראלי מוצג כמו שמכירים אותו (+972-58... -> 058-...), כדי שייכנס בשורה אחת
             val nameText = if (numericName) fmtPhone(v.name.trim().let { if (it.startsWith("+972")) "0" + it.removePrefix("+972").trimStart('-', ' ') else it }) else v.name
             // מספר בלי שם: תמיד בשורה אחת, ומקטינים את הגופן כשהוא ארוך (בלי שבירה באמצע המספר)
-            val shownNameSize = if (numericName && nameText.length > 12) nameSize * 12f / nameText.length else nameSize
+            // שם ארוך: הגופן קטן קצת (לא פחות מ-26), ואם עדיין לא נכנס, שתי שורות ו"…" בסוף
+            val shownNameSize = when {
+                numericName && nameText.length > 12 -> nameSize * 12f / nameText.length
+                !numericName && nameText.length > 14 -> (nameSize * 14f / nameText.length).coerceAtLeast(26f)
+                else -> nameSize
+            }
             val nameStyle = androidx.compose.ui.text.TextStyle(textDirection = if (numericName) androidx.compose.ui.text.style.TextDirection.Ltr else androidx.compose.ui.text.style.TextDirection.Content)
             @Composable
             fun Details(align: TextAlign) {
@@ -733,21 +727,38 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                 Text(nameText, color = Color.White, fontSize = shownNameSize.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = if (numericName) 1 else 2, softWrap = !numericName, style = nameStyle)
                 Details(TextAlign.Center)
             } else {
-                // בשיחה ובחיוג: תמונה קטנה והשם באותה שורה למעלה, כדי שיהיה יותר מקום (המקלדת פתוחה: רק השם)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = !keypad,
-                        enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.expandHorizontally(tween(300)),
-                        exit = androidx.compose.animation.fadeOut(tween(180)) + androidx.compose.animation.shrinkHorizontally(tween(280)),
-                    ) {
-                        // (לתמונה יש כבר שוליים מסביב, אז בלי רווח נוסף)
-                        Avatar(v.name, v.photo, 76, breathing = false, acc = acc)
-                    }
-                    Column(Modifier.weight(1f, fill = false)) {
-                        Text(nameText, color = Color.White, fontSize = shownNameSize.sp, fontWeight = FontWeight.SemiBold, maxLines = if (numericName) 1 else 2, softWrap = !numericName, lineHeight = (shownNameSize + 4).sp, style = nameStyle)
-                        Details(TextAlign.Start)
-                    }
+                // בשיחה ובחיוג: התמונה למעלה, מתחתיה השם גדול באמצע, ומתחתיו הזמן בירוק (המקלדת פתוחה: בלי התמונה)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !keypad,
+                    enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.expandVertically(tween(300)),
+                    exit = androidx.compose.animation.fadeOut(tween(180)) + androidx.compose.animation.shrinkVertically(tween(280)),
+                ) {
+                    Avatar(v.name, v.photo, 84, breathing = false, acc = acc)
                 }
+                Text(
+                    nameText,
+                    color = Color.White,
+                    fontSize = shownNameSize.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = if (numericName) 1 else 2,
+                    softWrap = !numericName,
+                    lineHeight = (shownNameSize + 4).sp,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    style = nameStyle,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                // זמן השיחה (או "מחייג…" / "בהמתנה"): בירוק מתחת לשם
+                Text(
+                    v.status,
+                    color = Color(0xFF2AD49A),
+                    fontSize = if (keypad) 17.sp else 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                if (!keypad) Details(TextAlign.Center)
                 Spacer(Modifier.height(6.dp))
             }
             // "על מה דיברנו": ההודעה האחרונה שלו בוואטסאפ (לא כשהמקלדת פתוחה)
@@ -1124,7 +1135,8 @@ private fun RoundBtn(
         ) {
             CallIcon(icon, if (on) Color.Black else Color.White, 26.dp)
         }
-        Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp), maxLines = 1)
+        // תווית ברורה: לבנה, קצת יותר גדולה ומודגשת
+        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp), maxLines = 1)
     }
 }
 
@@ -1270,7 +1282,7 @@ private fun CapBtn(
 
 @Composable
 private fun HangBtn(big: Boolean, small: Boolean = false, dim: Boolean = false, onClick: () -> Unit) {
-    val sz = if (big) 70.dp else if (small) 52.dp else 64.dp
+    val sz = if (big) 76.dp else if (small) 52.dp else 64.dp
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(if (big) 90.dp else 84.dp)) {
         Box(
             Modifier
