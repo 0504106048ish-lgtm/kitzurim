@@ -173,6 +173,8 @@ object NotchOverlay {
                 // המסך נכבה: אם הבהירות הייתה דינמית לפני שכיוונו בחור, היא חוזרת להיות דינמית
                 if (i.action == Intent.ACTION_SCREEN_OFF) Brightness.restoreAuto(c)
                 if (!NotchPrefs.onLockScreen(c)) refresh()
+                // המסך נדלק / נפתח: הטבעת מתעדכנת מיד למצב של עכשיו (סוללה, שיר), לא נשארת עם מה שהיה כשהמסך נכבה
+                else if (i.action != Intent.ACTION_SCREEN_OFF) { updateRing(); ring?.invalidate() }
                 // הבועה הצפה: לא על מסך הנעילה, וחוזרת כשפותחים
                 FloatApp.refresh()
             }
@@ -486,6 +488,13 @@ object NotchOverlay {
         override fun run() {
             val s = service ?: return
             var changed = false
+
+            // סוללה: האחוז נבדק כל שנייה. במסך הנעילה ההודעה של אנדרואיד על שינוי בסוללה מגיעה באיחור,
+            // והטבעת לא התמלאה בזמן אמת בזמן טעינה
+            runCatching {
+                val cap = s.getSystemService(BatteryManager::class.java)?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+                if (cap in 0..100 && cap != level) { level = cap; changed = true }
+            }
 
             // נורת התראות: נעלמת אחרי זמן מסוים שהמסך דלוק (ראית אותה). כשהמסך כבוי לא סופרים, אז היא מחכה לך
             val limit = NotchPrefs.pulseSeconds(s)

@@ -89,7 +89,9 @@ object LivePill {
         // הקשה על העיגול הדלוק: מראים גם אם הגלולה של הודעות כבויה
         if (!fromRing && (!NotchPrefs.pill(s) || !NotchPrefs.pillMessages(s))) return
         // בזמן שיחה: ההודעה מופיעה מעל הסימן הקטן של השיחה, וכשהיא נסגרת הסימן חוזר. רק בצלצול, בחיוג או כשתפריט השיחה פתוח לא מפריעים
-        if (kind == "call" || kind == "dial" || kind == "callmenu") return
+        if (kind == "call" || kind == "dial") return
+        // תפריט השיחה פתוח (השתק, נתק, רמקול): ההודעה מחליפה אותו, ואחריה חוזר הסימן הקטן של השיחה
+        if (kind == "callmenu") menuOpen = false
         // עוד הודעה באותה שיחה בזמן שהגלולה שלה פתוחה: רק מתעדכנת במקום (המונה עולה), בלי לקפוץ מחדש
         if (burst && kind == "msg" && msg?.key != null && msg.key == shownKey) instantNext = true
         // הצבע של המסגרת: מתוך התמונה של מי ששלח (כל אחד נראה אחרת)
