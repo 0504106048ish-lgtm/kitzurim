@@ -436,9 +436,9 @@ object LivePill {
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             background = GradientDrawable().apply { cornerRadius = 18 * d; setColor(bg) }
-            setPadding(0, (9 * d).toInt(), 0, (9 * d).toInt())
+            setPadding(0, (7 * d).toInt(), 0, (7 * d).toInt())
             addView(ImageView(ctx0).apply { setImageResource(icon); setColorFilter(Color.WHITE) }, LinearLayout.LayoutParams((17 * d).toInt(), (17 * d).toInt()))
-            addView(label(ctx0, "  $text", 14f, Color.WHITE, bold = true))
+            addView(label(ctx0, "  $text", 13f, Color.WHITE, bold = true))
             setOnClickListener { onClick() }
             if (pulse) {
                 // ענה: פועם קלות, כמו טלפון שמצלצל
@@ -461,10 +461,17 @@ object LivePill {
             // שיחת וואטסאפ כשהחסימה דלוקה: "חסום" בשקט (מעכשיו הוא לא יצלצל, ואצלו ימשיך לצלצל כאילו לא ענית)
             if (onBlock != null) addView(bigBtn(R.drawable.ic_c_close, "חסום", Color.rgb(60, 64, 76), false) { onBlock(); onOutside = null; hide() }, LinearLayout.LayoutParams(0, -2, 0.8f).apply { marginStart = (8 * d).toInt() })
         }
-        // "מי מתקשר?": ההודעה האחרונה שלו (בירוק) מעל הכפתורים
-        val extraView: View = if (own && !lastMsg.isNullOrBlank()) LinearLayout(ctx0).apply {
+        // "מי מתקשר?": השם גדול בשורה משלו מתחת למצלמה, ההודעה האחרונה שלו (בירוק), ואז הכפתורים
+        val extraView: View = if (own) LinearLayout(ctx0).apply {
             orientation = LinearLayout.VERTICAL
-            addView(label(ctx0, "💬 $lastMsg", 11.5f, Color.rgb(143, 240, 204)).apply {
+            addView(label(ctx0, name, 21f, Color.WHITE, bold = true).apply {
+                textDirection = View.TEXT_DIRECTION_RTL
+                gravity = Gravity.RIGHT
+                setSingleLine(true)
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding((14 * d).toInt(), 0, (14 * d).toInt(), 0)
+            }, LinearLayout.LayoutParams(-1, -2))
+            if (!lastMsg.isNullOrBlank()) addView(label(ctx0, "💬 $lastMsg", 11.5f, Color.rgb(143, 240, 204)).apply {
                 textDirection = View.TEXT_DIRECTION_RTL
                 gravity = Gravity.RIGHT
                 setSingleLine(true)
@@ -479,7 +486,8 @@ object LivePill {
         show("call", 320, if (own) ringGreen else cols.first, null, onTap = null, extra = extraView) { ctx, left, right ->
             left.addView(label(ctx, if (own) sub ?: "שיחה נכנסת" else "שיחה נכנסת", 11.5f, Color.argb(200, 255, 255, 255)))
             right.addView(withAppBadge(ctx, if (pic != null) avatar(ctx, pic) else letter(ctx, name, cols.first), if (own && waPhoto) "com.whatsapp" else null))
-            right.addView(label(ctx, name, 13f, Color.WHITE, bold = true).apply { setPadding((6 * d).toInt(), 0, 0, 0) }, 0)
+            // (בשיחה של קיצורים השם גדול בשורה משלו מתחת, אז כאן רק התמונה)
+            if (!own) right.addView(label(ctx, name, 13f, Color.WHITE, bold = true).apply { setPadding((6 * d).toInt(), 0, 0, 0) }, 0)
         }
         // הצבעים של המתקשר: הילה בתוך הכרטיס ומסגרת בצבע שלו
         (bg?.background as? GlassDrawable)?.let { g ->
@@ -724,9 +732,9 @@ object LivePill {
             gravity = Gravity.CENTER
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             tag = bg
-            setPadding(0, (9 * d).toInt(), 0, (9 * d).toInt())
+            setPadding(0, (7 * d).toInt(), 0, (7 * d).toInt())
             addView(ImageView(ctx).apply { setImageResource(icon); setColorFilter(Color.WHITE) }, LinearLayout.LayoutParams((17 * d).toInt(), (17 * d).toInt()))
-            addView(label(ctx, "  $text", 14f, Color.WHITE, bold = true))
+            addView(label(ctx, "  $text", 13f, Color.WHITE, bold = true))
             setOnClickListener { onClick() }
             setBigOn(this, false)
         }
@@ -1135,14 +1143,22 @@ object LivePill {
                     addView(v, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = (8 * d).toInt() })
                 }
             }
-            show("callmenu", 320, green, ms, onTap = { openFullCall() }, extra = btns) { ctx, left, right ->
-                left.addView(time)
-                right.addView(if (pic != null) avatar(ctx, pic) else letter(ctx, shown, cols.first))
-                right.addView(label(ctx, shown, 13f, Color.WHITE, bold = true).apply {
-                    setPadding((6 * d).toInt(), 0, 0, 0)
+            // השם גדול בשורה משלו מתחת למצלמה (כמו בכרטיס של השיחה הנכנסת), ומתחת הכפתורים
+            val box = LinearLayout(s).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(label(s, shown, 21f, Color.WHITE, bold = true).apply {
+                    textDirection = View.TEXT_DIRECTION_RTL
+                    gravity = Gravity.RIGHT
                     setSingleLine(true)
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                }, 0)
+                    setPadding((14 * d).toInt(), 0, (14 * d).toInt(), (2 * d).toInt())
+                    setOnClickListener { openFullCall() }
+                }, LinearLayout.LayoutParams(-1, -2))
+                addView(btns, LinearLayout.LayoutParams(-1, -2))
+            }
+            show("callmenu", 320, green, ms, onTap = { openFullCall() }, extra = box) { ctx, left, right ->
+                left.addView(time)
+                right.addView(if (pic != null) avatar(ctx, pic) else letter(ctx, shown, cols.first))
             }
             (bg?.background as? GlassDrawable)?.let { g ->
                 g.glowA = cols.first

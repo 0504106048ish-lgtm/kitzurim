@@ -478,9 +478,13 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
     var headPx by remember { androidx.compose.runtime.mutableFloatStateOf(rangePx) }
     // בזמן הנגיעה הנוכחית הרשימה כבר זזה? (אז כשמגיעים לראש היא נעצרת, והכותרת נפתחת רק במשיכה נוספת)
     val moved = remember { BooleanArray(1) }
+    // ההשלמה של הכותרת (נפתחת/נסגרת עד הסוף) רצה בצד: לא עוצרת את הגלילה, ונגיעה חדשה עוצרת אותה מיד
+    val snapScope = androidx.compose.runtime.rememberCoroutineScope()
+    val snapJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     val shrink = remember(low, rangePx) {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
             private fun take(dy: Float): androidx.compose.ui.geometry.Offset {
+                snapJob[0]?.cancel()
                 val old = headPx
                 headPx = (headPx + dy).coerceIn(0f, rangePx)
                 return androidx.compose.ui.geometry.Offset(0f, headPx - old)
@@ -507,9 +511,14 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                     available.y < -300f -> false
                     else -> headPx > rangePx / 2f
                 }
-                androidx.compose.animation.core.animate(headPx, if (open) rangePx else 0f,
-                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> headPx = v }
-                return available
+                // (קודם האנימציה רצה בתוך התנופה: הרשימה לא הגיבה לאצבע עד שנגמרה, ונראתה תקועה)
+                snapJob[0]?.cancel()
+                snapJob[0] = snapScope.launch {
+                    androidx.compose.animation.core.animate(headPx, if (open) rangePx else 0f,
+                        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.9f, stiffness = 380f)) { v, _ -> headPx = v }
+                }
+                // נסגרת: הרשימה ממשיכה בתנופה (לא נעצרת). נפתחת: הרשימה כבר בראש, אין לאן להמשיך
+                return if (open) available else androidx.compose.ui.unit.Velocity.Zero
             }
         }
     }
