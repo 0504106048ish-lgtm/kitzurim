@@ -175,6 +175,8 @@ object CallerId {
         runCatching { p.edit().putString(k, name).putString("src:$k", curSrc).apply() }
         Calls.changed()
         runCatching { CallNotif.update(c) }
+        // הגלולה של שיחה נכנסת (כשאתה במסך אחר): השם מופיע בה ברגע שזוהה
+        runCatching { Calls.ringNameChanged(c) }
     }
 
     /** האם הטקסט נראה כמו שם של אדם או עסק */

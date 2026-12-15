@@ -68,6 +68,48 @@ object Calls {
 
     fun number(c: Call): String? = c.details?.handle?.schemeSpecificPart
 
+    /**
+     * הגלולה של שיחה נכנסת כשאתה במסך אחר. "מי מתקשר?": השם (מאנשי הקשר, Truecaller או וואטסאפ),
+     * המספר (ואם לא שמור, שהוא לא שמור), התמונה (מאנשי הקשר, ואם אין מוואטסאפ), וההודעה האחרונה שלו בוואטסאפ.
+     * נקרא שוב כש-Truecaller מזהה את השם אחרי שהשיחה כבר התחילה לצלצל, כדי שהשם יתעדכן
+     */
+    fun showRingPill(ctx: Context, call: Call, expanded: Boolean = true, force: Boolean = false) {
+        val num = number(call)
+        val raw = name(ctx, call)
+        val saved = lookup(ctx, num) != null
+        val contactPic = runCatching {
+            lookup(ctx, num)?.second?.let { p -> ctx.contentResolver.openInputStream(Uri.parse(p))?.use { BitmapFactory.decodeStream(it) } }
+        }.getOrNull()
+        val waPic = if (contactPic == null) runCatching { WaPhotos.photo(ctx, num) }.getOrNull() else null
+        val pretty = num?.takeIf { it.any(Char::isDigit) }?.let { n ->
+            runCatching { android.telephony.PhoneNumberUtils.formatNumber(n, "IL") }.getOrNull() ?: n
+        }
+        // עוד אין שם (רק המספר): המספר בגדול, ומתחת "לא שמור"
+        val noName = raw.none { it.isLetter() }
+        val name = if (noName) pretty ?: raw else raw
+        val sub = when {
+            pretty == null -> "שיחה נכנסת"
+            saved -> pretty
+            noName -> "לא שמור"
+            else -> "לא שמור · $pretty"
+        }
+        val last = runCatching { LastChat.forCall(ctx, num, raw)?.second }.getOrNull()
+        LivePill.showCall(
+            RING_KEY, name,
+            CallNotif.pi(ctx, "decline", 2), CallNotif.pi(ctx, "answer", 3),
+            contactPic ?: waPic, expanded = expanded, force = force,
+            sub = sub, lastMsg = last, waPhoto = waPic != null,
+        )
+    }
+
+    /** Truecaller זיהתה שם בזמן שהגלולה מצלצלת: מעדכנים אותה (באותו מצב: כרטיס או עיגול) */
+    fun ringNameChanged(ctx: Context) {
+        val c = ringPill ?: return
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (ringPill === c && state(c) == Call.STATE_RINGING) runCatching { showRingPill(ctx, c, expanded = LivePill.ringExpanded(), force = true) }
+        }
+    }
+
     /** השם של מי שבשיחה: מאנשי הקשר, ואם אין אז המספר */
     fun name(ctx: Context, c: Call): String {
         val d = c.details
@@ -276,30 +318,7 @@ class KitzInCallService : InCallService() {
         // והקשה עליה פותחת למעלה את כרטיס השיחה. אם הגלולה לא הופיעה: מסך השיחה המלא, כרגיל
         if (Calls.state(call) == Call.STATE_RINGING && ringInPill()) {
             Calls.ringPill = call
-            // "מי מתקשר?": המספר (ואם לא שמור, שהוא לא שמור), התמונה (מאנשי הקשר, ואם אין מוואטסאפ),
-            // וההודעה האחרונה שלו בוואטסאפ מהשבוע האחרון
-            val num = Calls.number(call)
-            val name = Calls.name(this, call)
-            val saved = Calls.lookup(this, num) != null
-            val contactPic = runCatching {
-                Calls.lookup(this, num)?.second?.let { p -> contentResolver.openInputStream(Uri.parse(p))?.use { BitmapFactory.decodeStream(it) } }
-            }.getOrNull()
-            val waPic = if (contactPic == null) runCatching { WaPhotos.photo(this, num) }.getOrNull() else null
-            val pretty = num?.takeIf { it.any(Char::isDigit) }?.let { n ->
-                runCatching { android.telephony.PhoneNumberUtils.formatNumber(n, "IL") }.getOrNull() ?: n
-            }
-            val sub = when {
-                pretty == null -> "שיחה נכנסת"
-                saved || pretty == name -> pretty
-                else -> "לא שמור · $pretty"
-            }
-            val last = runCatching { LastChat.forCall(this, num, name)?.second }.getOrNull()
-            LivePill.showCall(
-                Calls.RING_KEY, name,
-                CallNotif.pi(this, "decline", 2), CallNotif.pi(this, "answer", 3),
-                contactPic ?: waPic, expanded = true,
-                sub = sub, lastMsg = last, waPhoto = waPic != null,
-            )
+            Calls.showRingPill(this, call)
             if (LivePill.ringShown(Calls.RING_KEY)) {
                 onState(call)
                 return

@@ -510,6 +510,9 @@ object LivePill {
     /** גלולת השיחה הנכנסת מוצגת עכשיו (אם לא, מסך השיחה נפתח כרגיל) */
     fun ringShown(key: String): Boolean = kind == "call" && callKey == key && window != null
 
+    /** גלולת השיחה הנכנסת פתוחה ככרטיס (ולא מכווצת לעיגול) */
+    fun ringExpanded(): Boolean = kind == "call" && callExpanded
+
     fun callNotificationRemoved(key: String) {
         if (key == callKey) {
             callKey = null
