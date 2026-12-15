@@ -194,6 +194,18 @@ object CallerId {
         // גם שם כזה שכבר נשמר בעבר לא יוצג יותר, והמספר יזוהה מחדש
         if (listOf("מכסה", "מכסת", "הגעת ל", "נסה שוב", "נסו שוב", "שדרג", "מנוי", "limit", "quota", "reached", "try again", "upgrade", "subscribe").any { low.contains(it) }) return false
         if (spamWords.any { low.contains(it) }) return false
+        // שורות של היסטוריה וזמן בחלון של Truecaller ("התקשרת אליהם לפני 13 דקות", "Called you 2 hours ago"): לא שם.
+        // גם שם כזה שכבר נשמר בעבר לא יוצג יותר
+        if (listOf(
+                "לפני ", "התקשרת", "התקשרו", "התקשר אליך", "התקשרה אליך", "דיברתם", "שיחה אחרונה",
+                " ago", "called", "last call", "yesterday",
+            ).any { low.contains(it) }
+        ) return false
+        // מילים של זמן כמילה שלמה (לא בתוך שם, כמו "צדקה")
+        val words = low.split(Regex("[\\s,.·]+"))
+        if (words.any { it in setOf("דקות", "דקה", "שעות", "שעה", "ימים", "יום", "אתמול", "היום", "minutes", "minute", "hours", "hour", "days", "today") }) return false
+        // שם לא ארוך ממשפט: יותר מחמש מילים זה כנראה טקסט של החלון
+        if (s.split(Regex("\\s+")).count { it.isNotBlank() } > 5) return false
         return true
     }
 
