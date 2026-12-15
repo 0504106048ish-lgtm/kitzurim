@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>דוגמה: הודעה בזמן שיחה</title>
+<style>
+  body{margin:0;background:#0b100f;font-family:system-ui,"Segoe UI",Arial,sans-serif;color:#eee;padding:14px}
+  h2{font-size:16px;margin:20px 4px 4px;color:#7fe0bd}
+  p.n{color:#b9c9c3;font-size:13.5px;margin:2px 4px 10px;line-height:1.5}
+  .phone{width:360px;height:260px;border-radius:34px;position:relative;overflow:hidden;
+    background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='360' height='260'><rect width='360' height='260' fill='%23f4f4f6'/><rect width='360' height='62' fill='%23ffffff'/><text x='330' y='46' font-size='18' font-family='Arial' text-anchor='end' fill='%23222'>הודעות</text><rect x='20' y='86' width='320' height='40' rx='12' fill='%23e8e8ee'/><rect x='20' y='136' width='320' height='40' rx='12' fill='%23e8e8ee'/><rect x='20' y='186' width='320' height='40' rx='12' fill='%23e8e8ee'/></svg>")}
+  .hole{position:absolute;top:13px;left:50%;width:14px;height:14px;margin-left:-7px;background:#000;border-radius:50%;z-index:5}
+  .glass{background:linear-gradient(rgba(30,33,42,.86),rgba(8,9,13,.86));backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+  .pill{position:absolute;top:6px;left:50%;transform:translateX(-50%);height:28px;border-radius:14px;display:flex;align-items:center;justify-content:space-between;font-size:13px;transition:all .3s;white-space:nowrap;overflow:hidden}
+  .incall{width:96px;padding:0 9px;border:1.5px solid #2ad49a}
+  .tm{color:#2ad49a;font-weight:700;font-variant-numeric:tabular-nums}
+  .msg{width:330px;padding:0 6px 0 12px;border:1.5px solid #25d366}
+  .msg .l{flex:1;text-align:right;padding-left:26px;color:#dfe4ea}
+  .msg .r{display:flex;align-items:center;gap:6px;font-weight:700}
+  .av{width:20px;height:20px;border-radius:50%;background:#25d366;color:#04261a;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center}
+  .card{position:absolute;top:5px;left:8px;right:8px;border-radius:24px;padding:7px 12px 11px;border:1.5px solid #2ad49a}
+  .btns{display:flex;gap:8px;margin-top:8px}
+  .b{flex:1;text-align:center;padding:7px 0;border-radius:18px;font-weight:700;font-size:13px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.28)}
+  .end{background:#e5484d;border-color:transparent}
+  .demo{display:flex;gap:8px;flex-wrap:wrap;margin:8px 4px}
+  .demo button{background:#24423a;color:#cfeee2;border:0;border-radius:14px;padding:8px 12px;font-size:13px;cursor:pointer}
+  .step{font-size:12.5px;color:#9fb;margin:6px 4px 0;min-height:18px}
+</style>
+</head>
+<body>
+
+<h2>1. בשיחה, באפליקציה אחרת (SMS) → הגיעה הודעת וואטסאפ</h2>
+<p class="n">הגלולה הקטנה של השיחה (עם הזמן) הופכת לגלולת ההודעה. אחרי שההודעה נגמרת, הגלולה של השיחה חוזרת לבד. בלי ההתראה של סמסונג.</p>
+<div class="phone"><div class="hole"></div>
+  <div class="pill glass incall" id="p1"><span class="tm t">2:14</span><span>📞</span></div>
+</div>
+<div class="step" id="s1"></div>
+<div class="demo"><button onclick="msg1()">💬 שלח הודעה</button></div>
+
+<h2>2. כרטיס השיחה פתוח (השתק, רמקול, נתק) → הגיעה הודעה</h2>
+<p class="n">קודם ההודעה הייתה נזרקת. עכשיו: הכרטיס נסגר, ההודעה מופיעה בגלולה, ואחריה חוזרת הגלולה הקטנה של השיחה (הקשה עליה פותחת שוב את הכרטיס).</p>
+<div class="phone"><div class="hole"></div>
+  <div class="card glass" id="c2">
+    <div style="display:flex;justify-content:space-between;align-items:center;height:26px"><span class="tm t" style="font-size:14px">2:14</span><div class="av" style="width:26px;height:26px;background:#ff8a3d;color:#fff">ש</div></div>
+    <div style="font-size:21px;font-weight:800">שמחה שור</div>
+    <div class="btns"><div class="b end">✕ נתק</div><div class="b">🔊 רמקול</div><div class="b">🔇 השתק</div></div>
+  </div>
+  <div class="pill glass incall" id="p2" style="display:none" onclick="openCard()"><span class="tm t">2:14</span><span>📞</span></div>
+</div>
+<div class="step" id="s2"></div>
+<div class="demo"><button onclick="msg2()">💬 שלח הודעה</button><button onclick="openCard()">↺ פתח כרטיס</button></div>
+
+<script>
+  let sec=134;setInterval(()=>{sec++;document.querySelectorAll('.t').forEach(e=>e.textContent=Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'))},1000);
+  const MSG='<span class="l">מתי אתה מגיע? 🙂</span><span class="r">דני<span class="av">ד</span></span>';
+  function showMsg(p,s,done){
+    p.className='pill glass msg';p.innerHTML=MSG;p.style.display='flex';s.textContent='הודעה בגלולה שלנו';
+    setTimeout(()=>{p.className='pill glass incall';p.innerHTML='<span class="tm t">'+document.querySelector('.t').textContent+'</span><span>📞</span>';s.textContent='חזרה הגלולה של השיחה';done&&done()},3500);
+  }
+  function msg1(){showMsg(p1,s1)}
+  function msg2(){c2.style.display='none';showMsg(p2,s2)}
+  function openCard(){p2.style.display='none';c2.style.display='block';s2.textContent='';}
+</script>
+</body>
+</html>
