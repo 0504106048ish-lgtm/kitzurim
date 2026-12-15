@@ -397,7 +397,12 @@ object LivePill {
         callExpanded = expanded
         callCompact = { instantNext = true; showCall(key, name, decline, answer, pic, expanded = false, onBlock = onBlock, sub = sub, lastMsg = lastMsg, waPhoto = waPhoto) }
         ringArgs = { showCall(key, name, decline, answer, pic, expanded = true, force = true, onBlock = onBlock, sub = sub, lastMsg = lastMsg, waPhoto = waPhoto) }
-        fun doAnswer() { runCatching { answer?.send() }; onOutside = null; callSwipe = null; hide() }
+        fun doAnswer() {
+            runCatching { answer?.send() }
+            onOutside = null
+            callSwipe = null
+            if (key == Calls.RING_KEY) answeredInPill() else hide()
+        }
         fun doDecline() { runCatching { decline?.send() }; onOutside = null; callSwipe = null; hide() }
         // שיחה של קיצורים כשאתה במסך אחר: כרטיס גדול שנשאר (לא מתקפל לבד), מסגרת ירוקה מהבהבת,
         // החלקה למעלה מכווצת לעיגול קטן סביב המצלמה (הטלפון ממשיך לצלצל), הקשה עליו פותחת שוב
@@ -631,7 +636,7 @@ object LivePill {
             }
             // ענו עכשיו: גדול עם השם והזמן
             SystemClock.elapsedRealtime() < bigUntil -> if (kind != "callbig") {
-                show("callbig", 300, green, null, onTap = { openCallMenu() }, long = nameLine(name, "בשיחה · $t")) { ctx, _, right ->
+                show("callbig", 300, green, null, onTap = { tapCallPill() }, long = nameLine(name, "בשיחה · $t")) { ctx, _, right ->
                     right.addView(phoneIcon(ctx, green))
                 }
             } else {
@@ -664,7 +669,7 @@ object LivePill {
     }
 
     private fun callMark(green: Int, time: String? = null, name: String? = null) {
-        show("incall", 150, green, null, onTap = { openCallMenu() }) { ctx, left, right ->
+        show("incall", 150, green, null, onTap = { tapCallPill() }) { ctx, left, right ->
             val d = ctx.resources.displayMetrics.density
             if (time != null) {
                 // אין "גלולה ירוקה" של המערכת עם הזמן, אז הזמן כאן, כמו אצל סמסונג:
@@ -706,6 +711,29 @@ object LivePill {
     }
 
     /** תפריט השיחה: שם, זמן, וכפתורים מההתראה של השיחה (השתקה, ניתוק, רמקול) */
+    /** כמה זמן תפריט השיחה (השתק, נתק, רמקול) פתוח לפני שהוא מתכווץ לגלולה הקטנה */
+    private var menuMs = 5000L
+
+    /**
+     * הקשה על גלולת השיחה הקטנה: בשיחה של קיצורים, מסך השיחה המלא נפתח.
+     * בשיחה של אפליקציה אחרת (וואטסאפ): התפריט עם השתק, נתק ורמקול, כמו קודם
+     */
+    private fun tapCallPill() {
+        if (Calls.main() != null) openFullCall() else openCallMenu()
+    }
+
+    /** ענית מהגלולה (כשאתה במסך אחר): הכרטיס הופך לתפריט השיחה (זמן, השתק, נתק, רמקול) ל-10 שניות, ואז מתכווץ */
+    private fun answeredInPill() {
+        onOutside = null
+        callSwipe = null
+        menuOpen = true
+        menuMs = 10_000L
+        growNext = true
+        showCallMenu()
+        growNext = false
+        if (kind != "callmenu") { menuOpen = false; menuMs = 5000L; hide() }
+    }
+
     private fun openCallMenu() {
         // הגלולה מתארכת לשורה אחת: השם והזמן, והשתק, נתק ורמקול. הקשה על השם פותחת את מסך השיחה המלא
         menuOpen = true
@@ -1040,8 +1068,10 @@ object LivePill {
         row.add(toggle(R.drawable.ic_c_speaker, listOf("רמקול", "speaker"), ::onSpeaker) {
             if (own) Calls.toggleSpeaker() else audio?.let { it.isSpeakerphoneOn = !it.isSpeakerphoneOn }
         })
-        // הקשה על השם: חוזרים לגלולה הקטנה
-        show("callmenu", 300, green, 5000, onTap = { collapseMenu() }) { _, left, right ->
+        // הקשה על הכרטיס (לא על כפתור): מסך השיחה המלא
+        val ms = menuMs
+        menuMs = 5000L
+        show("callmenu", 300, green, ms, onTap = { openFullCall() }) { _, left, right ->
             row.forEach { left.addView(it) }
             right.addView(who)
         }
