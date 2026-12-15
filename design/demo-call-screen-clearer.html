@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>דוגמה: מסך השיחה של היום, רק יותר ברור</title>
+<style>
+  body{margin:0;background:#0b0d10;font-family:system-ui,"Segoe UI",Arial,sans-serif;color:#eee;padding:14px}
+  h2{font-size:16px;margin:18px 4px 4px;color:#7fe0bd}
+  p.n{color:#b9c9c3;font-size:13.5px;margin:2px 4px 10px;line-height:1.5;max-width:300px}
+  .wrap{display:flex;flex-wrap:wrap;gap:18px}
+  .ph{width:300px;height:620px;border-radius:36px;position:relative;overflow:hidden;flex:none;border:1px solid #222;
+    background:radial-gradient(120% 55% at 75% 0%,#8a6a2a 0,#3a2c14 35%,#0d0f14 62%),#0d0f14}
+  .ph::after{content:"";position:absolute;inset:auto 0 0 0;height:35%;background:linear-gradient(transparent,rgba(110,40,25,.45));pointer-events:none}
+  .ava{border-radius:50%;background:linear-gradient(135deg,#ffb23f,#ff6b35);display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;flex:none}
+  .tm{color:#2ad49a;font-weight:700;font-variant-numeric:tabular-nums}
+  .rb{border-radius:50%;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;cursor:pointer;user-select:none;margin:0 auto}
+  .rb.on{background:#fff;color:#111}
+  .lab{text-align:center;margin-top:6px}
+  .end{background:#ff4d5e;color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;border-radius:50%;margin:0 auto}
+  .row{display:grid;justify-items:center}
+  .tile{border-radius:20px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;user-select:none}
+  .tile.on{background:#fff;color:#111}
+</style>
+</head>
+<body>
+
+<h2>מסך השיחה של היום, רק יותר ברור</h2>
+<p class="n" style="max-width:none">אותו סדר בדיוק: הזמן, השם, 3 כפתורים למעלה, 4 למטה, וניתוק. אפשר ללחוץ על הכפתורים (דלוק = לבן).</p>
+<div class="wrap">
+
+  <!-- היום -->
+  <div>
+    <h2>היום (להשוואה)</h2>
+    <div class="ph">
+      <div class="tm" style="position:absolute;top:40px;left:0;right:0;text-align:center;color:#eee;font-size:26px" data-t>0:01</div>
+      <div style="position:absolute;top:90px;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:12px">
+        <span style="font-size:28px;font-weight:700">*8787</span><div class="ava" style="width:58px;height:58px;font-size:24px">*</div>
+      </div>
+      <div style="position:absolute;top:300px;left:22px;right:22px;display:grid;grid-template-columns:repeat(3,1fr)" class="row">
+        <div><div class="rb" style="width:50px;height:50px">⏺</div><div class="lab" style="font-size:11px;color:#bbb">הקלט</div></div>
+        <div><div class="rb" style="width:50px;height:50px">👤</div><div class="lab" style="font-size:11px;color:#bbb">הוסף שיחה</div></div>
+        <div><div class="rb" style="width:50px;height:50px">⏸</div><div class="lab" style="font-size:11px;color:#bbb">המתנה</div></div>
+      </div>
+      <div style="position:absolute;top:390px;left:10px;right:10px;display:grid;grid-template-columns:repeat(4,1fr)" class="row">
+        <div><div class="rb on" style="width:50px;height:50px">ᛒ</div><div class="lab" style="font-size:11px;color:#bbb">בלוטוס</div></div>
+        <div><div class="rb" style="width:50px;height:50px">🎙</div><div class="lab" style="font-size:11px;color:#bbb">השתק</div></div>
+        <div><div class="rb" style="width:50px;height:50px">⠿</div><div class="lab" style="font-size:11px;color:#bbb">מקלדת</div></div>
+        <div><div class="rb" style="width:50px;height:50px">🔊</div><div class="lab" style="font-size:11px;color:#bbb">רמקול</div></div>
+      </div>
+      <div class="end" style="position:absolute;bottom:60px;left:50%;margin-left:-28px;width:56px;height:56px">☎</div>
+    </div>
+  </div>
+
+  <!-- א -->
+  <div>
+    <h2>א. שם גדול באמצע, תוויות ברורות</h2>
+    <div class="ph">
+      <div style="position:absolute;top:56px;left:0;right:0;text-align:center">
+        <div class="ava" style="width:84px;height:84px;font-size:36px;margin:0 auto">*</div>
+        <div style="font-size:38px;font-weight:800;margin-top:12px">*8787</div>
+        <div class="tm" style="font-size:20px;margin-top:4px" data-t>0:01</div>
+      </div>
+      <div style="position:absolute;top:310px;left:22px;right:22px;display:grid;grid-template-columns:repeat(3,1fr)" class="row">
+        <div><div class="rb" style="width:54px;height:54px;font-size:19px">⏺</div><div class="lab" style="font-size:13px;font-weight:600">הקלט</div></div>
+        <div><div class="rb" style="width:54px;height:54px;font-size:19px">👤</div><div class="lab" style="font-size:13px;font-weight:600">הוסף שיחה</div></div>
+        <div><div class="rb" style="width:54px;height:54px;font-size:19px">⏸</div><div class="lab" style="font-size:13px;font-weight:600">המתנה</div></div>
+      </div>
+      <div style="position:absolute;top:408px;left:8px;right:8px;display:grid;grid-template-columns:repeat(4,1fr)" class="row">
+        <div><div class="rb on" style="width:54px;height:54px;font-size:19px" onclick="tg(this)">ᛒ</div><div class="lab" style="font-size:13px;font-weight:600">בלוטוס</div></div>
+        <div><div class="rb" style="width:54px;height:54px;font-size:19px" onclick="tg(this)">🎙</div><div class="lab" style="font-size:13px;font-weight:600">השתק</div></div>
+        <div><div class="rb" style="width:54px;height:54px;font-size:19px">⠿</div><div class="lab" style="font-size:13px;font-weight:600">מקלדת</div></div>
+        <div><div class="rb" style="width:54px;height:54px;font-size:19px" onclick="tg(this)">🔊</div><div class="lab" style="font-size:13px;font-weight:600">רמקול</div></div>
+      </div>
+      <div class="end" style="position:absolute;bottom:44px;left:50%;margin-left:-36px;width:72px;height:72px">☎</div>
+    </div>
+    <p class="n">התמונה מעל השם, השם פי 1.4, הזמן בירוק מתחתיו. תוויות לבנות ומודגשות, ניתוק גדול יותר.</p>
+  </div>
+
+  <!-- ב -->
+  <div>
+    <h2>ב. כמו א + החשובים בולטים</h2>
+    <div class="ph">
+      <div style="position:absolute;top:56px;left:0;right:0;text-align:center">
+        <div class="ava" style="width:84px;height:84px;font-size:36px;margin:0 auto">*</div>
+        <div style="font-size:38px;font-weight:800;margin-top:12px">*8787</div>
+        <div class="tm" style="font-size:20px;margin-top:4px" data-t>0:01</div>
+      </div>
+      <div style="position:absolute;top:300px;left:40px;right:40px;display:grid;grid-template-columns:repeat(3,1fr)" class="row">
+        <div style="opacity:.75"><div class="rb" style="width:44px;height:44px;font-size:16px">⏺</div><div class="lab" style="font-size:12px">הקלט</div></div>
+        <div style="opacity:.75"><div class="rb" style="width:44px;height:44px;font-size:16px">👤</div><div class="lab" style="font-size:12px">הוסף שיחה</div></div>
+        <div style="opacity:.75"><div class="rb" style="width:44px;height:44px;font-size:16px">⏸</div><div class="lab" style="font-size:12px">המתנה</div></div>
+      </div>
+      <div style="position:absolute;top:396px;left:6px;right:6px;display:grid;grid-template-columns:repeat(4,1fr)" class="row">
+        <div><div class="rb on" style="width:62px;height:62px;font-size:22px" onclick="tg(this)">ᛒ</div><div class="lab" style="font-size:13.5px;font-weight:700">בלוטוס</div></div>
+        <div><div class="rb" style="width:62px;height:62px;font-size:22px" onclick="tg(this)">🎙</div><div class="lab" style="font-size:13.5px;font-weight:700">השתק</div></div>
+        <div><div class="rb" style="width:62px;height:62px;font-size:22px">⠿</div><div class="lab" style="font-size:13.5px;font-weight:700">מקלדת</div></div>
+        <div><div class="rb" style="width:62px;height:62px;font-size:22px" onclick="tg(this)">🔊</div><div class="lab" style="font-size:13.5px;font-weight:700">רמקול</div></div>
+      </div>
+      <div class="end" style="position:absolute;bottom:40px;left:50%;margin-left:-38px;width:76px;height:76px">☎</div>
+    </div>
+    <p class="n">השורה העליונה (פחות בשימוש) קטנה ושקטה, השורה של השתק/רמקול גדולה ובולטת.</p>
+  </div>
+
+  <!-- ג -->
+  <div>
+    <h2>ג. אריחים עם התווית בפנים</h2>
+    <div class="ph">
+      <div style="position:absolute;top:56px;left:0;right:0;text-align:center">
+        <div class="ava" style="width:84px;height:84px;font-size:36px;margin:0 auto">*</div>
+        <div style="font-size:38px;font-weight:800;margin-top:12px">*8787</div>
+        <div class="tm" style="font-size:20px;margin-top:4px" data-t>0:01</div>
+      </div>
+      <div style="position:absolute;top:296px;left:18px;right:18px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+        <div class="tile" style="height:64px"><span style="font-size:18px">⏺</span><span style="font-size:12.5px;font-weight:600">הקלט</span></div>
+        <div class="tile" style="height:64px"><span style="font-size:18px">👤</span><span style="font-size:12.5px;font-weight:600">הוסף שיחה</span></div>
+        <div class="tile" style="height:64px"><span style="font-size:18px">⏸</span><span style="font-size:12.5px;font-weight:600">המתנה</span></div>
+      </div>
+      <div style="position:absolute;top:372px;left:18px;right:18px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
+        <div class="tile on" style="height:70px" onclick="tg(this)"><span style="font-size:19px">ᛒ</span><span style="font-size:12.5px;font-weight:700">בלוטוס</span></div>
+        <div class="tile" style="height:70px" onclick="tg(this)"><span style="font-size:19px">🎙</span><span style="font-size:12.5px;font-weight:700">השתק</span></div>
+        <div class="tile" style="height:70px"><span style="font-size:19px">⠿</span><span style="font-size:12.5px;font-weight:700">מקלדת</span></div>
+        <div class="tile" style="height:70px" onclick="tg(this)"><span style="font-size:19px">🔊</span><span style="font-size:12.5px;font-weight:700">רמקול</span></div>
+      </div>
+      <div class="end" style="position:absolute;bottom:44px;left:50%;margin-left:-36px;width:72px;height:72px">☎</div>
+    </div>
+    <p class="n">אותו סדר, אבל כל כפתור הוא אריח עם הסמל והמילה בתוכו. דלוק = לבן כולו, רואים מיד.</p>
+  </div>
+
+</div>
+
+<h2>מקלדת בזמן שיחה, עם שם גדול</h2>
+<p class="n" style="max-width:none">השם גדול למעלה, הזמן בירוק לידו, ומה שמקלידים מתחתיו.</p>
+<div class="ph" style="margin:0 4px">
+  <div style="position:absolute;top:34px;left:0;right:0;text-align:center">
+    <div style="font-size:32px;font-weight:800">*8787</div>
+    <div class="tm" style="font-size:17px;margin-top:2px" data-t>0:01</div>
+    <div style="font-size:30px;font-weight:600;margin-top:8px;letter-spacing:2px;min-height:38px;color:#ddd" id="typed"></div>
+  </div>
+  <div style="position:absolute;top:178px;left:40px;right:40px;display:grid;grid-template-columns:repeat(3,1fr);gap:12px;justify-items:center" id="kp"></div>
+  <div style="position:absolute;bottom:34px;left:0;right:0;display:flex;align-items:center;justify-content:center;gap:30px">
+    <div class="rb" style="width:50px;height:50px;font-size:13px;margin:0" onclick="typed.textContent=''">הסתר</div>
+    <div class="end" style="width:70px;height:70px;margin:0">☎</div>
+    <div class="rb" style="width:50px;height:50px;font-size:18px;margin:0" onclick="tg(this)">🔊</div>
+  </div>
+</div>
+
+<script>
+  function tg(e){e.classList.toggle('on')}
+  let s=1;setInterval(()=>{s++;document.querySelectorAll('[data-t]').forEach(x=>x.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0'))},1000);
+  '123456789*0#'.split('').forEach(k=>{const b=document.createElement('div');b.className='rb';b.style.cssText='width:62px;height:62px;font-size:26px;margin:0';b.textContent=k;b.onclick=()=>typed.textContent+=k;kp.appendChild(b)});
+</script>
+</body>
+</html>
