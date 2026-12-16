@@ -2827,10 +2827,11 @@ object LivePill {
                 val lp = b.layoutParams
                 lp.width = (startW + (targetW - startW) * fw).toInt().coerceAtLeast(collapsedW)
                 lp.height = if (from != null) {
-                    // מהגובה של הגלולה הקודמת לגובה החדש, ונשארת ממורכזת על החור
-                    val hh = (startH + (h - startH) * f.coerceAtMost(1f)).toInt()
-                    b.translationY = if (fromCard) 0f else (h - hh) / 2f
-                    hh
+                    // מהגובה של הגלולה הקודמת לגובה המלא של החדשה (בכרטיס: כולל השם והכפתורים שמתחת לשורה),
+                    // ומתחילה ממורכזת על החור כמו הקודמת
+                    val k = f.coerceAtMost(1f)
+                    b.translationY = if (fromCard) 0f else (h - startH) / 2f * (1f - k)
+                    (startH + (targetH - startH) * k).toInt()
                 } else (h + (bodyH + extraH) * fh).toInt().coerceAtLeast(h)
                 b.layoutParams = lp
             }
@@ -2899,7 +2900,7 @@ object LivePill {
             left.scaleX = 1f; left.scaleY = 1f; right.scaleX = 1f; right.scaleY = 1f
             if (b.alpha < 1f || b.scaleX < 1f) { b.animate().cancel(); b.scaleX = 1f; b.scaleY = 1f; b.alpha = 1f }
             val blp = b.layoutParams
-            if (blp.width < targetW) { blp.width = targetW; blp.height = targetH; b.layoutParams = blp }
+            if (blp.width < targetW || blp.height < targetH) { blp.width = targetW; blp.height = targetH; b.layoutParams = blp }
         }, 750 + dropMs)
 
         if (autoMs != null) main.postDelayed(autoClose, autoMs)
