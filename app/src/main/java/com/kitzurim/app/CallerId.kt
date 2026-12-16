@@ -79,6 +79,12 @@ object CallerId {
         "מחיקה", "מחק", "delete", "remove", "הסר", "מוכר", "known", "verified", "מאומת", "business", "עסק", "שירות לקוחות",
     )
 
+    /** מילים של מדינה, חברת סלולר וסוג הקו, שיכולות להיות גם חלק משם של אדם: נפסלות רק כשאין בטקסט שום דבר אחר */
+    private val lineWords = setOf(
+        "israel", "ישראל", "golan", "גולן", "partner", "פרטנר", "mobile", "נייד",
+        "telecom", "טלקום", "communications", "תקשורת", "phone", "טלפון", "number", "מספר",
+    )
+
     /** טקסטים שמסמנים ספאם, וכפתורים שמכילים את המילה אבל הם לא סימון */
     private val spamWords = listOf("spam", "ספאם", "הונאה", "fraud", "scam", "telemarketing", "טלמרקטינג")
     private val spamButtons = listOf(
@@ -187,7 +193,13 @@ object CallerId {
         if (!s.any { it.isLetter() }) return false
         if (s.contains("%") || s.contains("•") && s.length < 4) return false
         val low = s.lowercase()
-        if (notNames.any { low == it || low.startsWith("$it ") || low.endsWith(" $it") }) return false
+        // מדינה, חברת סלולר וסוג הקו ("Israel", "נייד ישראל", "Golan Telecom"): לא שם, כשכל הטקסט הוא רק מילים כאלה.
+        // אבל "גולן", "ישראל" ו"נייד" הן גם חלק משמות אמיתיים ("ישראל כהן", "גולן הריטבא"), אז לא פוסלים שם רק בגללן
+        val parts = low.split(Regex("[\\s,.·]+")).filter { it.isNotEmpty() }
+        if (parts.all { it in lineWords }) return false
+        // מיקום: "תל אביב, ישראל"
+        if (Regex(",\\s*(israel|ישראל)$").containsMatchIn(low)) return false
+        if (notNames.any { low == it || it !in lineWords && (low.startsWith("$it ") || low.endsWith(" $it")) }) return false
         // טקסטים של כפתורים שמופיעים בכל מקום במשפט ("הוספה לאנשי קשר", "Add to contacts")
         if (listOf("אנשי קשר", "לאנשי", "contacts", "truecaller", "פרימיום", "premium").any { low.contains(it) }) return false
         // הודעות של Truecaller על מכסת חיפושים ("הגעת למכסה היומית", "daily limit reached"): לא שם.
@@ -203,9 +215,9 @@ object CallerId {
         ) return false
         // מילים של זמן כמילה שלמה (לא בתוך שם, כמו "צדקה")
         val words = low.split(Regex("[\\s,.·]+"))
-        if (words.any { it in setOf("דקות", "דקה", "שעות", "שעה", "ימים", "יום", "אתמול", "היום", "minutes", "minute", "hours", "hour", "days", "today") }) return false
-        // שם לא ארוך ממשפט: יותר מחמש מילים זה כנראה טקסט של החלון
-        if (s.split(Regex("\\s+")).count { it.isNotBlank() } > 5) return false
+        if (words.any { it in setOf("דקות", "דקה", "שעות", "שעה", "ימים", "אתמול", "היום", "minutes", "minute", "hours", "hour", "days", "today") }) return false
+        // שם לא ארוך ממשפט: יותר משבע מילים זה כנראה טקסט של החלון
+        if (s.split(Regex("\\s+")).count { it.isNotBlank() } > 7) return false
         return true
     }
 
