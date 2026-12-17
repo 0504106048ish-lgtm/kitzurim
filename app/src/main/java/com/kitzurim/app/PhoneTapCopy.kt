@@ -23,8 +23,11 @@ object PhoneTapCopy {
     // תפריטי שיתוף (סטטוס, קישור, קובץ): לא נוגעים
     private val shareWords = listOf("שיתוף", "שתף", "שיתפת", "סטטוס", "share", "status", "forward", "העבר")
     private val skipPkgs = setOf("com.android.systemui", "com.truecaller")
-    private var lastNum: String? = null
-    private var lastAt = 0L
+    @Volatile private var lastNum: String? = null
+    @Volatile private var lastAt = 0L
+
+    /** המספר הזה כבר הועתק עכשיו מהתפריט (שלא תופיע ההודעה "הועתק" פעמיים) */
+    fun justCopied(num: String) = lastNum?.let { CallerId.key(it) == CallerId.key(num) } == true && SystemClock.elapsedRealtime() - lastAt < 4000
 
     fun onEvent(s: AccessibilityService, e: AccessibilityEvent) {
         if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return

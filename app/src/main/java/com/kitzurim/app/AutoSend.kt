@@ -57,6 +57,8 @@ class AutoSendService : AccessibilityService() {
 
         // לחיצה על מספר טלפון שפותחת תפריט (וואטסאפ): המספר מועתק מיד
         if (event != null) runCatching { PhoneTapCopy.onEvent(this, event) }
+        // ואם נפתח חלון הפרופיל של האדם במקום התפריט: המספר מועתק גם אז
+        if (event != null) runCatching { WaNumberCopy.onEvent(this, event) }
 
         // זיהוי מתקשר: השם מהחלון של Truecaller
         if (event != null) runCatching { CallerId.onEvent(this, event) }
