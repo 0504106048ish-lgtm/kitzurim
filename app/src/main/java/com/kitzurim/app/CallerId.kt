@@ -82,7 +82,16 @@ object CallerId {
     /** מילים של מדינה, חברת סלולר וסוג הקו, שיכולות להיות גם חלק משם של אדם: נפסלות רק כשאין בטקסט שום דבר אחר */
     private val lineWords = setOf(
         "israel", "ישראל", "golan", "גולן", "partner", "פרטנר", "mobile", "נייד",
+        "cellcom", "סלקום", "pelephone", "פלאפון", "bezeq", "בזק", "xphone", "we4g", "ltd",
         "telecom", "טלקום", "communications", "תקשורת", "phone", "טלפון", "number", "מספר",
+    )
+
+    /** לא שם כשזה כל הטקסט, אבל בהחלט יכול להיות חלק משם של עסק ("מיה שירות לקוחות", "רמי לוי שיווק השקמה") */
+    private val wholeOnly = setOf("שירות לקוחות", "rami levy", "רמי לוי")
+
+    /** מיקום בלי פסיק, כמו ש-Truecaller כותבת מתחת לשם ("Jerusalem area Israel", "אזור חיפה ישראל") */
+    private val place = Regex(
+        "^(.* area|area .*|אזור .*|jerusalem|tel[ -]aviv.*|haifa|hasharon|north|south|central|ירושלים|תל[ -]אביב.*|חיפה|השרון|השפלה|הצפון|הדרום|המרכז),? (israel|ישראל)$",
     )
 
     /** טקסטים שמסמנים ספאם, וכפתורים שמכילים את המילה אבל הם לא סימון */
@@ -199,7 +208,10 @@ object CallerId {
         if (parts.all { it in lineWords }) return false
         // מיקום: "תל אביב, ישראל"
         if (Regex(",\\s*(israel|ישראל)$").containsMatchIn(low)) return false
-        if (notNames.any { low == it || it !in lineWords && (low.startsWith("$it ") || low.endsWith(" $it")) }) return false
+        if (place.matches(low)) return false
+        // "רמי לוי תקשורת", "Rami Levy Telecom": חברת הסלולר, לא שם
+        if (listOf("רמי לוי ", "rami levy ").any { p -> low.startsWith(p) && low.removePrefix(p).split(" ").all { it in lineWords } }) return false
+        if (notNames.any { low == it || it !in lineWords && it !in wholeOnly && (low.startsWith("$it ") || low.endsWith(" $it")) }) return false
         // טקסטים של כפתורים שמופיעים בכל מקום במשפט ("הוספה לאנשי קשר", "Add to contacts")
         if (listOf("אנשי קשר", "לאנשי", "contacts", "truecaller", "פרימיום", "premium").any { low.contains(it) }) return false
         // הודעות של Truecaller על מכסת חיפושים ("הגעת למכסה היומית", "daily limit reached"): לא שם.
