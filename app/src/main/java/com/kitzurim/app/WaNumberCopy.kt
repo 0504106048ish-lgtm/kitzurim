@@ -99,53 +99,74 @@ object WaNumberCopy {
             val now = SystemClock.elapsedRealtime()
             if (now - lastWalk < 2500) continue
             lastWalk = now
-            val (texts, editable) = readTexts(r, 400)
-            if (editable) {
-                seen = texts.flatMap { phones(it) }.distinctBy { CallerId.key(it) }
+            val w = readTexts(r, 400)
+            if (w.editable) {
+                seen = w.texts.flatMap { phones(it) }.distinctBy { CallerId.key(it) }
                 return
             }
         }
     }
 
-    /** כל הטקסטים בחלון, והאם יש בו שורת כתיבה (כלומר זה הצ'אט עצמו) */
-    private fun readTexts(top: AccessibilityNodeInfo, max: Int): Pair<List<String>, Boolean> {
+    /** הטקסטים בחלון, האם יש בו שורת כתיבה (כלומר זה הצ'אט עצמו), ובאיזה גובה במסך מתחיל התוכן */
+    private class Win(val texts: List<String>, val editable: Boolean, val top: Int)
+
+    private fun readTexts(top: AccessibilityNodeInfo, max: Int, screenH: Int = 0): Win {
         val out = ArrayList<String>()
         var count = 0
         var editable = false
+        var minTop = Int.MAX_VALUE
+        val b = android.graphics.Rect()
         fun walk(n: AccessibilityNodeInfo?, depth: Int) {
             if (n == null || depth > 25 || count >= max) return
             count++
             if (n.isEditable) editable = true
             val t = n.text?.toString()?.takeIf { it.isNotBlank() } ?: n.contentDescription?.toString()?.takeIf { it.isNotBlank() }
-            if (t != null) out += t.replace(marks, "").trim()
+            if (t != null) {
+                out += t.replace(marks, "").trim()
+                // הרקע הכהה שמאחורי החלון ("סגירה") מכסה את כל המסך: לא נחשב תוכן
+                n.getBoundsInScreen(b)
+                if (b.height() > 0 && (screenH == 0 || b.height() < screenH / 2)) minTop = minOf(minTop, b.top)
+            }
             for (i in 0 until n.childCount) walk(runCatching { n.getChild(i) }.getOrNull(), depth + 1)
         }
         walk(top, 0)
-        return out to editable
+        return Win(out, editable, minTop)
     }
+
+    /** חלון קופץ מלמטה שנפתח בתוך החלון של הצ'אט (ולא כחלון נפרד) */
+    private fun inner(root: AccessibilityNodeInfo, pkg: String): AccessibilityNodeInfo? =
+        listOf("design_bottom_sheet", "bottom_sheet", "bottom_sheet_container").firstNotNullOfOrNull { id ->
+            runCatching { root.findAccessibilityNodeInfosByViewId("$pkg:id/$id") }.getOrNull()?.firstOrNull { it.isVisibleToUser }
+        }
 
     private fun check(s: AccessibilityService, pkg: String, last: Boolean) {
         val now = SystemClock.elapsedRealtime()
         val tap = tapped?.takeIf { now - tappedAt < 5000 }
         val candidates = if (tap != null) listOf(tap) else seen
         if (candidates.isEmpty()) return
-        for (r in roots(s, pkg)) {
-            // הצ'אט עצמו: לא החלון שמחפשים
-            if (messages(r, pkg).isNotEmpty()) continue
-            val (texts, editable) = readTexts(r, 120)
-            // מסך שלם (רשימת הצ'אטים, הגדרות): לא
-            if (editable || texts.size > 40) continue
-            fun has(words: List<String>) = texts.any { t -> t.length <= 30 && words.any { t.contains(it, ignoreCase = true) } }
-            if (has(shareWords)) continue
+        val screenH = s.resources.displayMetrics.heightPixels
+        for (root in roots(s, pkg)) {
+            // הצ'אט עצמו לא החלון שמחפשים, אלא אם החלון הקופץ נפתח בתוכו
+            val r = if (messages(root, pkg).isEmpty()) root else inner(root, pkg) ?: continue
+            val w = readTexts(r, 250, screenH)
+            val texts = w.texts
+            // הפרופיל נפתח כחלון קופץ על כשלושת רבעי מסך: התוכן שלו לא מתחיל בראש המסך.
+            // מסך שלם (רשימת הצ'אטים, הגדרות) מתחיל למעלה: לא
+            val sheet = w.top != Int.MAX_VALUE && w.top > screenH * 0.12f
+            if (!sheet && (w.editable || texts.size > 40)) continue
+            fun has(words: List<String>, list: List<String> = texts) =
+                list.any { t -> t.length <= 30 && words.any { t.contains(it, ignoreCase = true) } }
+            // "שיתוף" בכותרת = תפריט שיתוף. למטה בפרופיל זה סתם כפתור ("שיתוף איש קשר")
+            if (has(shareWords, texts.take(3))) continue
             val msg = has(msgWords)
             val call = has(callWords)
             // השם או המספר כתובים בראש החלון
-            val head = texts.take(8)
+            val head = texts.take(if (sheet) 12 else 8)
             val match = if (!msg && !call) null else candidates.firstOrNull { c ->
                 val k = CallerId.key(c)
                 val saved = Calls.lookup(s, c)?.first?.trim()
                 head.any { t -> phones(t).any { CallerId.key(it) == k } || saved != null && t.equals(saved, ignoreCase = true) }
-            } ?: candidates.singleOrNull()?.takeIf { msg && call }
+            } ?: candidates.singleOrNull()?.takeIf { msg && call && !has(shareWords) }
             if (match != null) {
                 worker.removeCallbacksAndMessages(attempts)
                 copy(s, match)
