@@ -40,6 +40,9 @@ object WaNumberCopy {
     private var lastNum = ""
     private var lastAt = 0L
     private var lastDiag = ""
+
+    /** המספר שכבר הועתק מהחלון שפתוח עכשיו: לא מעתיקים (ולא מודיעים) שוב עד שהחלון נסגר */
+    private var doneFor: String? = null
     private val attempts = Any()
     @Volatile private var snapPending = false
 
@@ -58,7 +61,7 @@ object WaNumberCopy {
                 val start = SystemClock.uptimeMillis()
                 val waits = longArrayOf(150, 500, 1000, 1800)
                 waits.forEachIndexed { i, w ->
-                    worker.postAtTime({ runCatching { check(s, pkg, last = i == waits.lastIndex) } }, attempts, start + w)
+                    worker.postAtTime({ runCatching { check(s, pkg, first = i == 0, last = i == waits.lastIndex) } }, attempts, start + w)
                 }
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> snapshotSoon(s, pkg)
@@ -88,9 +91,12 @@ object WaNumberCopy {
     }
 
     private fun snapshot(s: AccessibilityService, pkg: String) {
-        for (r in roots(s, pkg)) {
+        val all = roots(s, pkg)
+        for (r in all) {
             val msgs = messages(r, pkg)
             if (msgs.isNotEmpty()) {
+                // רק הצ'אט על המסך: החלון הקופץ נסגר, ולחיצה חדשה תעתיק שוב
+                if (all.size == 1 && inner(r, pkg) == null) doneFor = null
                 val names = runCatching { r.findAccessibilityNodeInfosByViewId("$pkg:id/name_in_group") }.getOrNull().orEmpty()
                 seen = (msgs + names).flatMap { phones(it.text?.toString() ?: "") }.distinctBy { CallerId.key(it) }
                 return
@@ -139,7 +145,7 @@ object WaNumberCopy {
             runCatching { root.findAccessibilityNodeInfosByViewId("$pkg:id/$id") }.getOrNull()?.firstOrNull { it.isVisibleToUser }
         }
 
-    private fun check(s: AccessibilityService, pkg: String, last: Boolean) {
+    private fun check(s: AccessibilityService, pkg: String, first: Boolean, last: Boolean) {
         val now = SystemClock.elapsedRealtime()
         val tap = tapped?.takeIf { now - tappedAt < 5000 }
         val candidates = if (tap != null) listOf(tap) else seen
@@ -153,7 +159,13 @@ object WaNumberCopy {
             // הפרופיל נפתח כחלון קופץ על כשלושת רבעי מסך: התוכן שלו לא מתחיל בראש המסך.
             // מסך שלם (רשימת הצ'אטים, הגדרות) מתחיל למעלה: לא
             val sheet = w.top != Int.MAX_VALUE && w.top > screenH * 0.12f
-            if (!sheet && (w.editable || texts.size > 40)) continue
+            // צ'אט או קבוצה שנפתחים עכשיו: לרגע אין בהם הודעות, אבל יש שורת כתיבה. זה לא חלון הפרופיל
+            if (w.editable) continue
+            if (!sheet) {
+                // מסך אחר של וואטסאפ (כמו רשימת הצ'אטים): יצאת מהצ'אט, והמספרים שהיו בו כבר לא רלוונטיים
+                if (w.top != Int.MAX_VALUE) { seen = emptyList(); tapped = null; doneFor = null }
+                continue
+            }
             fun has(words: List<String>, list: List<String> = texts) =
                 list.any { t -> t.length <= 30 && words.any { t.contains(it, ignoreCase = true) } }
             // "שיתוף" בכותרת = תפריט שיתוף. למטה בפרופיל זה סתם כפתור ("שיתוף איש קשר")
@@ -161,15 +173,20 @@ object WaNumberCopy {
             val msg = has(msgWords)
             val call = has(callWords)
             // השם או המספר כתובים בראש החלון
-            val head = texts.take(if (sheet) 12 else 8)
+            val head = texts.take(12)
             val match = if (!msg && !call) null else candidates.firstOrNull { c ->
                 val k = CallerId.key(c)
                 val saved = Calls.lookup(s, c)?.first?.trim()
                 head.any { t -> phones(t).any { CallerId.key(it) == k } || saved != null && t.equals(saved, ignoreCase = true) }
-            } ?: candidates.singleOrNull()?.takeIf { msg && call && !has(shareWords) }
+            } ?: candidates.singleOrNull()?.takeIf {
+                // בלי התאמה לשם או למספר: רק מספר שלא שמור אצלך (שמור היה מופיע בשם שלו), רק כשלא כתוב בחלון
+                // מספר אחר, ורק אחרי שהחלון הספיק להיטען
+                !first && msg && call && !has(shareWords) && head.all { t -> phones(t).isEmpty() } && Calls.lookup(s, it)?.first == null
+            }
             if (match != null) {
                 worker.removeCallbacksAndMessages(attempts)
-                copy(s, match)
+                if (doneFor != match) copy(s, match)
+                doneFor = match
                 return
             }
             // אי אפשר לצלם את החלון הזה, אז רושמים ב"מה קרה היום" מה ראינו בו, כדי שאפשר יהיה לשפר
