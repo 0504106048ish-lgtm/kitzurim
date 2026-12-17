@@ -1584,10 +1584,50 @@ object LivePill {
     }
     private val NAV_BLUE get() = NotchPrefs.tint(NotchOverlay.service, "nav", Color.rgb(51, 204, 255))
 
-    // ניווט ברכב (אנדרואיד אוטו): איזה ניווט כבר הוצג, ועד מתי מותר להראות אותו בטלפון
-    private var carNavKey: String? = null
+    // ניווט ברכב (אנדרואיד אוטו): עד מתי מותר להראות אותו בטלפון (0 = עוד לא הוצג בחיבור הזה)
     private var carNavUntil = 0L
+    /** מתי ראינו לאחרונה שמחוברים לרכב (0 = לא ברכב) */
+    private var carSeenAt = 0L
     private val carNavHide = Runnable { navKey?.let { navEnded(it) } }
+    /** התראות הניווט שקיימות עכשיו, ומתי נעלמה האחרונה: ניווט חדש באותה נסיעה מקבל שוב 5 שניות */
+    private val navKeys = HashSet<String>()
+    private var navGoneAt = 0L
+
+    /** בודק כל כמה שניות אם התחברנו לרכב כשהגלולה כבר על המסך (וויז לא תמיד מעדכן את ההתראה אחרי החיבור) */
+    private val carNavCheck = object : Runnable {
+        override fun run() {
+            val s = NotchOverlay.service ?: return
+            val key = navKey ?: return
+            if (carNavDone(s)) navEnded(key) else main.postDelayed(this, 3000)
+        }
+    }
+
+    /**
+     * ברכב, ו-5 השניות של הניווט בטלפון כבר עברו: לא מראים אותו יותר.
+     * אנדרואיד אוטו "מתנתק" לפעמים לכמה שניות באמצע נסיעה, אז יוצאים ממצב רכב רק אחרי 3 דקות בלי חיבור
+     */
+    private fun carNavDone(s: Context): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (CarMirror.connected(s)) carSeenAt = now
+        else if (carSeenAt == 0L || now - carSeenAt >= 180_000) {
+            carSeenAt = 0L
+            carNavUntil = 0L
+            main.removeCallbacks(carNavHide)
+            return false
+        }
+        if (carNavUntil == 0L) {
+            carNavUntil = now + 5000
+            main.removeCallbacks(carNavHide)
+            main.postDelayed(carNavHide, 5000)
+        }
+        return now >= carNavUntil
+    }
+
+    /** התראת הניווט נעלמה מהטלפון */
+    fun navRemoved(key: String) {
+        if (navKeys.remove(key) && navKeys.isEmpty()) navGoneAt = SystemClock.elapsedRealtime()
+        navEnded(key)
+    }
 
     /** אין כרגע גלולה, או שמוצגת רק המוזיקה הקבועה (שמפנה מקום לכל דבר אחר) */
     private fun free() = kind == null || kind == "musicLive"
@@ -1601,15 +1641,11 @@ object LivePill {
         val s = NotchOverlay.service ?: return
         if (!demoMode && (!NotchPrefs.pill(s) || !NotchPrefs.pillNav(s))) return
         // מחוברים לאנדרואיד אוטו: הניווט כבר על מסך הרכב, אז הגלולה בטלפון רק ב-5 השניות הראשונות של הניווט
-        if (!demoMode && CarMirror.connected(s)) {
-            val now = System.currentTimeMillis()
-            if (key != carNavKey) {
-                carNavKey = key
-                carNavUntil = now + 5000
-                main.removeCallbacks(carNavHide)
-                main.postDelayed(carNavHide, 5000)
-            }
-            if (now >= carNavUntil) { navKey?.let { navEnded(it) }; return }
+        if (!demoMode) {
+            // ניווט חדש (ההתראה לא הייתה לפחות דקה, לא סתם התחלפה): שוב 5 שניות
+            if (navKeys.isEmpty() && navGoneAt > 0 && SystemClock.elapsedRealtime() - navGoneAt > 60_000) carNavUntil = 0L
+            navKeys.add(key)
+            if (carNavDone(s)) { navKey?.let { navEnded(it) }; return }
         }
         if (inCallPill() || kind == "player" || kind == "msg") return
         val hasDist = title.any { it.isDigit() }
@@ -1621,6 +1657,10 @@ object LivePill {
         if (key != navKey) navMini = false
         navAppIcon = appIcon
         navKey = key
+        if (!demoMode) {
+            main.removeCallbacks(carNavCheck)
+            main.postDelayed(carNavCheck, 3000)
+        }
         navOpen = open
         navLabel = if (hasDist) title else appName
         navImg = if (hasDist && arrow != null) arrow else appIcon
@@ -1683,6 +1723,7 @@ object LivePill {
         navKey = null
         navStep = null
         navMini = false
+        main.removeCallbacks(carNavCheck)
         main.removeCallbacks(navSmall)
         main.removeCallbacks(navShrink)
         if (kind == "nav" || kind == "navbig") hide()
