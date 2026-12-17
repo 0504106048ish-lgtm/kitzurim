@@ -145,6 +145,14 @@ object WaNumberCopy {
             runCatching { root.findAccessibilityNodeInfosByViewId("$pkg:id/$id") }.getOrNull()?.firstOrNull { it.isVisibleToUser }
         }
 
+    /** השם בחלון הוא השם ששמור אצלך, גם אם וואטסאפ הוסיפה לידו משהו (אימוג'י, "~", תיאור) */
+    private fun sameName(text: String, saved: String?): Boolean {
+        fun clean(t: String) = t.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        val a = clean(text)
+        val b = clean(saved ?: return false)
+        return b.isNotEmpty() && (a == b || b.length >= 4 && text.length <= 60 && " $a ".contains(" $b "))
+    }
+
     private fun check(s: AccessibilityService, pkg: String, first: Boolean, last: Boolean) {
         val now = SystemClock.elapsedRealtime()
         val tap = tapped?.takeIf { now - tappedAt < 5000 }
@@ -177,11 +185,11 @@ object WaNumberCopy {
             val match = if (!msg && !call) null else candidates.firstOrNull { c ->
                 val k = CallerId.key(c)
                 val saved = Calls.lookup(s, c)?.first?.trim()
-                head.any { t -> phones(t).any { CallerId.key(it) == k } || saved != null && t.equals(saved, ignoreCase = true) }
+                head.any { t -> phones(t).any { CallerId.key(it) == k } || sameName(t, saved) }
             } ?: candidates.singleOrNull()?.takeIf {
-                // בלי התאמה לשם או למספר: רק מספר שלא שמור אצלך (שמור היה מופיע בשם שלו), רק כשלא כתוב בחלון
-                // מספר אחר, ורק אחרי שהחלון הספיק להיטען
-                !first && msg && call && !has(shareWords) && head.all { t -> phones(t).isEmpty() } && Calls.lookup(s, it)?.first == null
+                // בלי התאמה לשם או למספר (שמור אצלך או לא): המספר היחיד שבצ'אט, רק כשלא כתוב בחלון מספר אחר,
+                // ורק אחרי שהחלון הספיק להיטען
+                !first && msg && call && !has(shareWords) && head.all { t -> phones(t).isEmpty() }
             }
             if (match != null) {
                 worker.removeCallbacksAndMessages(attempts)
