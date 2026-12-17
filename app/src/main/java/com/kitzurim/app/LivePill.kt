@@ -1210,7 +1210,7 @@ object LivePill {
         menuMs = 5000L
         if (big) {
             // אותו כרטיס כמו של השיחה הנכנסת: למעלה התמונה והשם (מימין לחור) והזמן (משמאל לו),
-            // ומתחת שלושה כפתורים גדולים: השתק, רמקול, נתק
+            // ומתחת שלושה כפתורים גדולים, מימין לשמאל: רמקול, השתק, נתק
             who.removeView(time)
             time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             time.setTypeface(time.typeface, Typeface.BOLD)
@@ -1220,9 +1220,9 @@ object LivePill {
                 orientation = LinearLayout.HORIZONTAL
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
                 setPadding((10 * d).toInt(), (4 * d).toInt(), (10 * d).toInt(), (2 * d).toInt())
-                // משמאל לימין: נתק, רמקול, השתק (כמו "דחה" משמאל ו"ענה" מימין)
-                listOf(row[1], row[2], row[0]).forEachIndexed { i, v ->
-                    addView(v, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = (8 * d).toInt() })
+                // משמאל לימין: נתק, השתק, רמקול. leftMargin ולא marginStart: הכפתורים עצמם מימין לשמאל, אז הרווח היה עובר לצד הלא נכון
+                listOf(row[1], row[0], row[2]).forEachIndexed { i, v ->
+                    addView(v, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = (8 * d).toInt() })
                 }
             }
             // השם גדול בשורה משלו מתחת למצלמה (כמו בכרטיס של השיחה הנכנסת), ומתחת הכפתורים
