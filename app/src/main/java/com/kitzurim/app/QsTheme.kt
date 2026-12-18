@@ -42,6 +42,12 @@ internal object QsTheme {
 
     private var view: View? = null
     @Volatile private var tiles: List<Tile> = emptyList()
+    /** מה שנמצא בבדיקה הקודמת: מציירים רק כשהמיקום לא זז בין שתי בדיקות (הפאנל סיים לרדת) */
+    private var candidate: List<Rect> = emptyList()
+    /** כמה בדיקות ברצף לא נמצא פאנל; מסירים את החלון רק אחרי כמה, כדי שלא יהבהב */
+    private var misses = 0
+    /** שקיפות האפקט: עולה ויורדת בהדרגה במקום להופיע ולהיעלם בבת אחת */
+    @Volatile private var fadeTarget = 0f
     private var pending = false
     private var demoUntil = 0L
     private var lastLog = 0L
@@ -71,13 +77,16 @@ internal object QsTheme {
         ThemeFx.main.postDelayed({
             pending = false
             runCatching { scan(s) }.onFailure { hide() }
-        }, 120)
+        }, 140)
     }
 
     fun hide() {
         view?.let { v -> runCatching { ThemeFx.wm?.removeView(v) } }
         view = null
         tiles = emptyList()
+        candidate = emptyList()
+        misses = 0
+        fadeTarget = 0f
     }
 
     private fun scan(s: AccessibilityService) {
@@ -89,16 +98,41 @@ internal object QsTheme {
         val d = s.resources.displayMetrics.density
         val found = findTiles(s, p, d)
         if (found == null || found.size < 3) {
-            hide()
+            // הפאנל נסגר (או רגע באמצע שינוי): מעמעמים מיד, ומסירים רק אם זה נמשך
+            fadeTarget = 0f
+            candidate = emptyList()
+            if (++misses >= 4 || view == null) hide() else schedule(s)
             return
         }
-        tiles = found
-        val v = view ?: create(s) ?: return
-        v.invalidate()
+        misses = 0
+        if (same(found, candidate)) {
+            // המיקום לא זז מאז הבדיקה הקודמת: הפאנל במקום, מציירים
+            if (tiles.isEmpty() || !same(found, tiles.map { Rect(it.r.left.toInt(), it.r.top.toInt(), it.r.right.toInt(), it.r.bottom.toInt()) })) {
+                tiles = found.map { tile(it.first, it.second, d) }
+            }
+            fadeTarget = 1f
+        } else {
+            // הפאנל עוד זז (יורד, נפתח עד הסוף, נגלל): מסתירים עד שיעצור, כדי שהצורות לא יזוזו מהכפתורים
+            fadeTarget = 0f
+        }
+        candidate = found.map { it.first }
+        if (view == null) create(s)
+        // ממשיכים לבדוק כל עוד הפאנל פתוח, כדי לתפוס תזוזה גם בלי אירוע
+        schedule(s)
+    }
+
+    private fun same(a: List<Pair<Rect, Boolean>>, b: List<Rect>): Boolean {
+        if (a.size != b.size || a.isEmpty()) return false
+        for (i in a.indices) {
+            val x = a[i].first
+            val y = b[i]
+            if (abs(x.left - y.left) > 3 || abs(x.top - y.top) > 3 || abs(x.right - y.right) > 3 || abs(x.bottom - y.bottom) > 3) return false
+        }
+        return true
     }
 
     /** חלון גדול של המערכת (הפאנל שירד), וכל הכפתורים שבו */
-    private fun findTiles(s: AccessibilityService, p: Point, d: Float): List<Tile>? {
+    private fun findTiles(s: AccessibilityService, p: Point, d: Float): List<Pair<Rect, Boolean>>? {
         val wins = runCatching { s.windows }.getOrNull() ?: return null
         val b = Rect()
         for (w in wins) {
@@ -110,7 +144,7 @@ internal object QsTheme {
             val raw = ArrayList<Pair<Rect, Boolean>>()
             val names = ArrayList<String>()
             collect(root, raw, names, p, d, intArrayOf(0))
-            if (raw.size >= 3) return raw.map { (r, on) -> tile(r, on, d) }
+            if (raw.size >= 3) return raw
             // הפאנל פתוח אבל לא נמצאו כפתורים: כותבים ביומן מה כן נמצא (פעם בדקה), כדי שאפשר יהיה לתקן
             val now = SystemClock.uptimeMillis()
             if (now - lastLog > 60_000) {
@@ -145,7 +179,7 @@ internal object QsTheme {
             r.width() in minS..(p.x * 0.96f).toInt() &&
             r.height() in minS..(p.y * 0.5f).toInt()
         ) {
-            out.add(Rect(r) to isOn(n))
+            out.add(shapeOf(n, r, d) to isOn(n))
             return
         }
         if (names.size < 30) {
@@ -156,6 +190,36 @@ internal object QsTheme {
             val c = n.getChild(i) ?: continue
             collect(c, out, names, p, d, count)
         }
+    }
+
+    /**
+     * החלק של הכפתור שהאפקט יושב עליו. בסמסונג כפתור קטן הוא עיגול ומתחתיו השם שלו,
+     * והאזור שלוחצים עליו כולל את שניהם: אז מחפשים בתוכו את העיגול עצמו (חלק ריבועי)
+     */
+    private fun shapeOf(n: AccessibilityNodeInfo, r: Rect, d: Float): Rect {
+        val w = r.width()
+        val h = r.height()
+        // כפתור ריבועי או רחב (גלולה, מחוון, נגן): הצורה היא הכפתור כולו
+        if (h <= w * 1.12f) return Rect(r)
+        var best: Rect? = null
+        fun look(x: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 4) return
+            for (i in 0 until x.childCount) {
+                val c = x.getChild(i) ?: continue
+                if (!c.isVisibleToUser) continue
+                val cr = Rect()
+                c.getBoundsInScreen(cr)
+                val cw = cr.width()
+                val ch = cr.height()
+                val square = cw >= 28 * d && ch >= 28 * d && abs(cw - ch) <= max(cw, ch) * 0.15f && cw <= w
+                if (square && (best == null || cw > best!!.width())) best = cr
+                look(c, depth + 1)
+            }
+        }
+        look(n, 0)
+        val b = best ?: return Rect(r)
+        // העיגול צריך להיות חלק ניכר מרוחב הכפתור, אחרת זה סמל קטן בתוך כפתור גדול
+        return if (b.width() >= w * 0.45f) b else Rect(r)
     }
 
     /** הצורה: ריבוע קטן = עיגול, צר = גלולה, גדול (נגן) = מלבן מעוגל */
@@ -225,7 +289,10 @@ internal object QsTheme {
         )
         private val auroraColors = intArrayOf(accent, 0xFF4FB3FF.toInt(), 0xFFB18CFF.toInt())
 
-        private fun a(v: Int) = (v * pw).toInt().coerceIn(0, 255)
+        /** שקיפות נוכחית (0..1): מתקרבת בהדרגה ל-fadeTarget */
+        private var fade = 0f
+
+        private fun a(v: Int) = (v * pw * fade).toInt().coerceIn(0, 255)
 
         /** הצבע של כפתור (בקשת: כל כפתור בגוון אחר, שזז עם הזמן) */
         private fun colorFor(i: Int, t: Float): Int {
@@ -235,8 +302,11 @@ internal object QsTheme {
         }
 
         override fun onDraw(canvas: Canvas) {
+            postInvalidateOnAnimation()
+            fade += (fadeTarget - fade) * 0.2f
+            if (fade < 0.01f) fade = 0f
             val list = tiles
-            if (list.isEmpty()) return
+            if (list.isEmpty() || fade == 0f) return
             getLocationOnScreen(loc)
             canvas.save()
             canvas.translate(-loc[0].toFloat(), -loc[1].toFloat())
@@ -252,7 +322,6 @@ internal object QsTheme {
                 else -> list.forEachIndexed { i, x -> onOnly(canvas, x, i) }
             }
             canvas.restore()
-            postInvalidateOnAnimation()
         }
 
         /** זוהר רך שנושם */
@@ -419,7 +488,7 @@ internal object QsTheme {
                 }
             } else {
                 stroke.strokeWidth = 1 * d
-                stroke.color = ThemeFx.alpha(Color.WHITE, 50)
+                stroke.color = ThemeFx.alpha(Color.WHITE, (50 * fade).toInt())
                 c.drawPath(x.path, stroke)
             }
         }

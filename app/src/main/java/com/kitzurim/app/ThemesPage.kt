@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,19 +27,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -45,6 +51,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.concurrent.thread
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * הדף "ערכות נושא": ווידג'טים, התראות מעוצבות, מסך הנעילה, אנימציות, טפטים, הגדרות מהירות ומקלדת.
@@ -273,6 +281,17 @@ private fun KeyboardSection(onChanged: () -> Unit) {
             if (!on) TextButton(onClick = { KitzKeyboard.openSettings(ctx) }) { Text("להפעיל") }
             else TextButton(onClick = { KitzKeyboard.pick(ctx) }) { Text("לבחור מקלדת") }
         }
+        // דוגמה: המקלדת בעיצוב שבחרת, עם אנימציית הפתיחה (נגיעה = שוב)
+        var replay by remember { mutableIntStateOf(0) }
+        KeyboardPreview(KitzKeyboard.current(ctx), KitzKeyboard.anim(ctx), replay) { replay++ }
+        var tryText by remember { mutableStateOf("") }
+        OutlinedTextField(
+            value = tryText,
+            onValueChange = { tryText = it },
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            placeholder = { Text("✍️ לנסות את המקלדת כאן") },
+            singleLine = true,
+        )
         Text("עיצוב", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
         val cur = KitzKeyboard.theme(ctx)
         Row(
@@ -304,6 +323,76 @@ private fun KeyboardSection(onChanged: () -> Unit) {
         Text("אנימציה בפתיחה", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
         Chips(KitzKeyboard.anims, KitzKeyboard.anim(ctx)) { KitzKeyboard.setAnim(ctx, it); onChanged() }
     }
+}
+
+/** מקלדת לדוגמה בצבעים של העיצוב, ואנימציית הפתיחה שנבחרה (שורה אחרי שורה) */
+@Composable
+private fun KeyboardPreview(t: KbTheme, anim: Int, replay: Int, onTap: () -> Unit) {
+    val rows = listOf("קראטוןםפ", "שדגכעיחלךף", "זסבהנמצתץ")
+    val prog = remember { List(4) { androidx.compose.animation.core.Animatable(0f) } }
+    LaunchedEffect(anim, replay, t) {
+        prog.forEach { it.snapTo(0f) }
+        prog.forEachIndexed { i, a ->
+            launch {
+                val wait = if (anim == 3) kotlin.math.abs(i - 1.5f) * 70 else i * 70f
+                delay(wait.toLong())
+                a.animateTo(
+                    1f,
+                    if (anim == 2) androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 300f)
+                    else androidx.compose.animation.core.tween(if (anim == 9) 120 else 380),
+                )
+            }
+        }
+    }
+    val dp = LocalContext.current.resources.displayMetrics.density
+    fun Modifier.rowAnim(i: Int) = graphicsLayer {
+        val p = prog[i].value
+        alpha = if (anim == 9) (if (p > 0.5f) 1f else 0f) else p.coerceIn(0f, 1f)
+        when (anim) {
+            0 -> translationY = (1f - p) * 26 * dp
+            2, 3 -> { scaleX = 0.6f + 0.4f * p; scaleY = 0.6f + 0.4f * p }
+            4 -> translationX = (1f - p) * 120 * dp
+            5 -> translationY = -(1f - p) * 60 * dp
+            6 -> { rotationZ = (1f - p) * 25f; scaleX = p; scaleY = p }
+            7 -> rotationX = (1f - p) * 90f
+            8 -> { scaleX = 1f + (1f - p) * 0.08f; scaleY = 1f + (1f - p) * 0.08f }
+            else -> {}
+        }
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Brush.verticalGradient(listOf(Color(t.bgTop), Color(t.bgBottom))))
+            .clickable { onTap() }
+            .padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        rows.forEachIndexed { i, r ->
+            Row(Modifier.fillMaxWidth().rowAnim(i), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (i == 2) Key("⇧", 1.4f, t.special, t.keyText)
+                r.forEach { ch -> Key(ch.toString(), 1f, t.key, t.keyText) }
+                if (i == 2) Key("⌫", 1.4f, t.special, t.keyText)
+            }
+        }
+        Row(Modifier.fillMaxWidth().rowAnim(3), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Key("123", 1.5f, t.special, t.keyText)
+            Key("🌐", 1f, t.special, t.keyText)
+            Key("רווח", 5f, t.key, t.keyText)
+            Key("↵", 1.5f, t.accent, 0xFF0B0E14.toInt())
+        }
+    }
+    Text("נגיעה בדוגמה מראה שוב את האנימציה", fontSize = 11.sp, color = Neon.Muted)
+}
+
+/** מקש במקלדת לדוגמה */
+@Composable
+private fun RowScope.Key(label: String, w: Float, bg: Int, fg: Int) {
+    Box(
+        Modifier.weight(w).height(30.dp).clip(RoundedCornerShape(6.dp)).background(Color(bg)),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = Color(fg), fontSize = 13.sp, maxLines = 1) }
 }
 
 // =====================================================================
