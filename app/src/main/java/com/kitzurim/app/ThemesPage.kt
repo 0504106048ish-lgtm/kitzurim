@@ -242,10 +242,17 @@ fun ThemesPage(onChanged: () -> Unit) {
     // ---------- הגדרות מהירות ----------
     Section {
         Title("⚡ הגדרות מהירות")
-        Hint("כשמורידים את הפאנל מלמעלה: הכפתורים הדלוקים זוהרים בצבע הנושא. הכפתורים ממשיכים לעבוד כרגיל.")
-        Line("עיצוב לכפתורים", ThemePrefs.bool(ctx, ThemePrefs.QS_THEME), demo = "qs") { flip(ThemePrefs.QS_THEME, it) }
+        Hint("כשמורידים את מרכז הבקרה מלמעלה: אפקט חי סביב כל כפתור, מחוון ונגן, בצורה שלו. הכפתורים מזוהים לבד (בלי צילום מסך) וממשיכים לעבוד כרגיל.")
+        Line("אפקט חי לכפתורים", ThemePrefs.bool(ctx, ThemePrefs.QS_THEME), demo = "qs") { flip(ThemePrefs.QS_THEME, it) }
         if (ThemePrefs.bool(ctx, ThemePrefs.QS_THEME)) {
-            Line("🌌 תנועה חיה ברקע", ThemePrefs.bool(ctx, ThemePrefs.QS_MOTION)) { flip(ThemePrefs.QS_MOTION, it) }
+            Chips(QsTheme.styles, ThemePrefs.int(ctx, ThemePrefs.QS_STYLE, 0)) {
+                ThemePrefs.setInt(ctx, ThemePrefs.QS_STYLE, it); runCatching { ThemeFx.refresh() }; onChanged()
+            }
+            Line("🌈 צבעי קשת (במקום צבע הנושא)", ThemePrefs.bool(ctx, ThemePrefs.QS_RAINBOW)) { flip(ThemePrefs.QS_RAINBOW, it) }
+            QsSlider("עוצמה", ThemePrefs.QS_INTENSITY, 0.7f, 0.15f..1f)
+            QsSlider("מהירות", ThemePrefs.QS_SPEED, 1f, 0.3f..2.5f)
+            Line("🌌 אור שזז ברקע", ThemePrefs.bool(ctx, ThemePrefs.QS_MOTION)) { flip(ThemePrefs.QS_MOTION, it) }
+            Hint("אם כפתור לא קיבל אפקט: ב\"מה קרה היום\" כתוב מה נמצא בפאנל.")
         }
     }
 
@@ -350,6 +357,23 @@ private fun Line(text: String, checked: Boolean, demo: String? = null, onChange:
             )
         }
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** מחוון של הגדרות מהירות: נשמר תוך כדי הזזה, והאפקט מתעדכן כשעוזבים */
+@Composable
+private fun QsSlider(label: String, key: String, def: Float, range: ClosedFloatingPointRange<Float>) {
+    val ctx = LocalContext.current
+    var v by remember { mutableFloatStateOf(ThemePrefs.float(ctx, key, def)) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(0.6f), fontSize = 14.sp)
+        Slider(
+            value = v,
+            onValueChange = { v = it; ThemePrefs.setFloat(ctx, key, it) },
+            onValueChangeFinished = { runCatching { ThemeFx.refresh() } },
+            valueRange = range,
+            modifier = Modifier.weight(1.6f),
+        )
     }
 }
 

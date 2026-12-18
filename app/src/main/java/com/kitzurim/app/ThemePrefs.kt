@@ -43,6 +43,14 @@ object ThemePrefs {
     const val QS_THEME = "qs_theme"
     /** תנועה חיה ברקע ההגדרות המהירות */
     const val QS_MOTION = "qs_motion"
+    /** האפקט בהגדרות המהירות (QsTheme.styles) */
+    const val QS_STYLE = "qs_style"
+    /** עוצמת האפקט 0.15..1 */
+    const val QS_INTENSITY = "qs_intensity"
+    /** מהירות האפקט 0.3..2.5 */
+    const val QS_SPEED = "qs_speed"
+    /** צבעי קשת במקום צבע הנושא */
+    const val QS_RAINBOW = "qs_rainbow"
     /** שעון מאחורי הדמות במסך הנעילה */
     const val DEPTH_CLOCK = "depth_clock"
 

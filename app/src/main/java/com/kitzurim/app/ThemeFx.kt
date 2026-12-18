@@ -106,6 +106,8 @@ object ThemeFx {
                 ThemeAnims.hideFinger()
                 LockBar.hide()
                 updateLock()
+                // האפקט, הצבע או העוצמה השתנו: בונים את השכבה מחדש
+                QsTheme.hide()
                 QsTheme.schedule(s)
             }
         }

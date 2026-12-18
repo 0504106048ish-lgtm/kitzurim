@@ -4,36 +4,47 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PathMeasure
 import android.graphics.Point
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.SweepGradient
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * עיצוב ההגדרות המהירות: כשהפאנל של המערכת פתוח, מוצאים את הכפתורים (דרך הנגישות)
- * ומציירים מעליהם מסגרת זוהרת בצבע הנושא לכפתור דלוק, ומסגרת עמומה לכבוי.
- * החלון לא תופס נגיעות, אז הכפתורים ממשיכים לעבוד. "תנועה חיה": אור צבעוני שזז לאט מאחור.
+ * עיצוב ההגדרות המהירות ("מרכז הבקרה"): כשהפאנל של המערכת פתוח, מוצאים דרך הנגישות כל כפתור,
+ * מחוון ונגן, ומציירים סביב כל אחד אפקט חי בצורה שלו (עיגול, גלולה או מלבן מעוגל).
+ * בלי צילום מסך: המיקום והצורה מגיעים מהמערכת עצמה, גם אחרי שינוי סידור.
+ * החלון לא תופס נגיעות, אז הכפתורים ממשיכים לעבוד.
  */
 internal object QsTheme {
     const val SYSUI = "com.android.systemui"
 
-    private class Tile(val r: RectF, val on: Boolean)
+    /** האפקטים (בסדר של הבחירה בהגדרות) */
+    val styles = listOf("✨ זוהר רך", "🌈 אורות RGB", "🏃 ניאון רץ", "💧 זכוכית", "🔌 מעגל חשמלי", "🌊 גל", "💡 רק הדלוקים")
+
+    private class Tile(val r: RectF, val on: Boolean, val rad: Float, val path: Path, val len: Float)
 
     private var view: View? = null
-    private var tiles: List<Tile> = emptyList()
+    @Volatile private var tiles: List<Tile> = emptyList()
     private var pending = false
     private var demoUntil = 0L
+    private var lastLog = 0L
 
     private val offRx = listOf("כבוי", "מושבת", "לא זמין", "off", "unavailable", "disabled")
         .map { Regex("(^|\\W)" + Regex.escape(it) + "(\\W|$)") }
@@ -44,6 +55,7 @@ internal object QsTheme {
 
     fun demo(s: AccessibilityService) {
         demoUntil = SystemClock.uptimeMillis() + 20_000
+        hide()
         Actions.toast(s, "עכשיו פתח את ההגדרות המהירות (החלקה מלמעלה)")
         schedule(s)
     }
@@ -76,7 +88,7 @@ internal object QsTheme {
         val p = ThemeFx.screen(s)
         val d = s.resources.displayMetrics.density
         val found = findTiles(s, p, d)
-        if (found == null || found.size < 4) {
+        if (found == null || found.size < 3) {
             hide()
             return
         }
@@ -85,7 +97,7 @@ internal object QsTheme {
         v.invalidate()
     }
 
-    /** חלון גדול של המערכת (הפאנל שירד), ובו לפחות 4 כפתורים בחלק העליון */
+    /** חלון גדול של המערכת (הפאנל שירד), וכל הכפתורים שבו */
     private fun findTiles(s: AccessibilityService, p: Point, d: Float): List<Tile>? {
         val wins = runCatching { s.windows }.getOrNull() ?: return null
         val b = Rect()
@@ -95,30 +107,67 @@ internal object QsTheme {
             if (b.height() < p.y * 0.55f) continue
             val root = w.root ?: continue
             if (root.packageName?.toString() != SYSUI) continue
-            val out = ArrayList<Tile>()
-            collect(root, out, p, d, intArrayOf(0))
-            if (out.size >= 4) return out
+            val raw = ArrayList<Pair<Rect, Boolean>>()
+            val names = ArrayList<String>()
+            collect(root, raw, names, p, d, intArrayOf(0))
+            if (raw.size >= 3) return raw.map { (r, on) -> tile(r, on, d) }
+            // הפאנל פתוח אבל לא נמצאו כפתורים: כותבים ביומן מה כן נמצא (פעם בדקה), כדי שאפשר יהיה לתקן
+            val now = SystemClock.uptimeMillis()
+            if (now - lastLog > 60_000) {
+                lastLog = now
+                ActivityLog.add(s, "⚡", "הגדרות מהירות: נמצאו רק ${raw.size} כפתורים. בחלון: " + names.take(12).joinToString(", "))
+            }
         }
         return null
     }
 
-    private fun collect(n: AccessibilityNodeInfo, out: MutableList<Tile>, p: Point, d: Float, count: IntArray) {
-        if (count[0]++ > 700 || out.size > 40) return
+    /**
+     * כפתור = הצומת הכי חיצוני שאפשר ללחוץ עליו (או מחוון), בגודל של כפתור:
+     * לא קטן מ-36dp ולא כל הפאנל. מה שבתוכו (למשל כפתורי הנגן) לא מקבל מסגרת נפרדת
+     */
+    private fun collect(
+        n: AccessibilityNodeInfo,
+        out: MutableList<Pair<Rect, Boolean>>,
+        names: MutableList<String>,
+        p: Point,
+        d: Float,
+        count: IntArray,
+    ) {
+        if (count[0]++ > 900 || out.size > 60) return
         if (!n.isVisibleToUser) return
         val r = Rect()
         n.getBoundsInScreen(r)
-        val minS = (40 * d).toInt()
-        if (n.isClickable && r.top < p.y * 0.62f &&
-            r.width() in minS..(p.x * 0.52f).toInt() &&
-            r.height() in minS..(140 * d).toInt()
+        val cls = n.className?.toString() ?: ""
+        val slider = n.rangeInfo != null || cls.contains("SeekBar") || cls.contains("Slider")
+        val minS = (36 * d).toInt()
+        if ((n.isClickable || n.isLongClickable || slider) &&
+            r.top > 20 * d &&
+            r.width() in minS..(p.x * 0.96f).toInt() &&
+            r.height() in minS..(p.y * 0.5f).toInt()
         ) {
-            out.add(Tile(RectF(r), isOn(n)))
+            out.add(Rect(r) to isOn(n))
             return
+        }
+        if (names.size < 30) {
+            val label = (n.contentDescription ?: n.text)?.toString()?.take(18)
+            if (!label.isNullOrBlank()) names.add(label)
         }
         for (i in 0 until n.childCount) {
             val c = n.getChild(i) ?: continue
-            collect(c, out, p, d, count)
+            collect(c, out, names, p, d, count)
         }
+    }
+
+    /** הצורה: ריבוע קטן = עיגול, צר = גלולה, גדול (נגן) = מלבן מעוגל */
+    private fun tile(r: Rect, on: Boolean, d: Float): Tile {
+        val f = RectF(r)
+        val w = f.width()
+        val h = f.height()
+        val small = min(w, h)
+        val rad = if (small <= 96 * d || abs(w - h) < max(w, h) * 0.15f && small <= 120 * d) small / 2f else 28 * d
+        val path = Path().apply { addRoundRect(f, rad, rad, Path.Direction.CW) }
+        val len = PathMeasure(path, true).length
+        return Tile(f, on, rad, path, len)
     }
 
     private fun isOn(n: AccessibilityNodeInfo): Boolean {
@@ -131,21 +180,59 @@ internal object QsTheme {
 
     private fun create(s: AccessibilityService): View? {
         val wm = ThemeFx.wm ?: return null
-        val v = TilesView(s, ThemePrefs.accent(s), ThemePrefs.bool(s, ThemePrefs.QS_MOTION) || SystemClock.uptimeMillis() < demoUntil)
+        val demo = SystemClock.uptimeMillis() < demoUntil
+        val v = TilesView(
+            s,
+            accent = ThemePrefs.accent(s),
+            style = ThemePrefs.int(s, ThemePrefs.QS_STYLE, 0).coerceIn(0, styles.size - 1),
+            rainbow = ThemePrefs.bool(s, ThemePrefs.QS_RAINBOW),
+            power = ThemePrefs.float(s, ThemePrefs.QS_INTENSITY, 0.7f),
+            speed = ThemePrefs.float(s, ThemePrefs.QS_SPEED, 1f),
+            motion = ThemePrefs.bool(s, ThemePrefs.QS_MOTION) || demo,
+        )
         if (runCatching { wm.addView(v, ThemeFx.fullParams(s)) }.isFailure) return null
         view = v
         return v
     }
 
-    private class TilesView(ctx: Context, private val accent: Int, private val motion: Boolean) : View(ctx) {
+    private class TilesView(
+        ctx: Context,
+        private val accent: Int,
+        private val style: Int,
+        private val rainbow: Boolean,
+        power: Float,
+        speed: Float,
+        private val motion: Boolean,
+    ) : View(ctx) {
         private val d = ctx.resources.displayMetrics.density
+        private val pw = power.coerceIn(0.15f, 1f)
+        private val sp = speed.coerceIn(0.3f, 2.5f)
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
         private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val start = SystemClock.uptimeMillis()
         private val loc = IntArray(2)
         private val tmp = RectF()
-        private val colors = intArrayOf(accent, 0xFF4FB3FF.toInt(), 0xFFB18CFF.toInt())
+        private val seg = Path()
+        private val mx = Matrix()
+        private val rainbowColors = intArrayOf(
+            0xFFFF3B5C.toInt(), 0xFFFFB84D.toInt(), 0xFFFFF05A.toInt(), 0xFF2AD49A.toInt(),
+            0xFF38C6E8.toInt(), 0xFF4C8DF6.toInt(), 0xFFB18CFF.toInt(), 0xFFFF3B5C.toInt(),
+        )
+        private val auroraColors = intArrayOf(accent, 0xFF4FB3FF.toInt(), 0xFFB18CFF.toInt())
+
+        private fun a(v: Int) = (v * pw).toInt().coerceIn(0, 255)
+
+        /** הצבע של כפתור (בקשת: כל כפתור בגוון אחר, שזז עם הזמן) */
+        private fun colorFor(i: Int, t: Float): Int {
+            if (!rainbow) return accent
+            val hue = ((i * 37f + t * 40f * sp) % 360f + 360f) % 360f
+            return Color.HSVToColor(floatArrayOf(hue, 0.75f, 1f))
+        }
 
         override fun onDraw(canvas: Canvas) {
             val list = tiles
@@ -153,32 +240,192 @@ internal object QsTheme {
             getLocationOnScreen(loc)
             canvas.save()
             canvas.translate(-loc[0].toFloat(), -loc[1].toFloat())
-            if (motion) aurora(canvas, list)
-            for (t in list) {
-                val rad = min(t.r.width(), t.r.height()) * 0.42f
-                if (t.on) {
-                    fill.color = ThemeFx.alpha(accent, 46)
-                    canvas.drawRoundRect(t.r, rad, rad, fill)
-                    for (i in 0..2) {
-                        val sw = (1.5f + i * 2.5f) * d
-                        stroke.strokeWidth = sw
-                        stroke.color = ThemeFx.alpha(accent, 200 - i * 70)
-                        tmp.set(t.r)
-                        tmp.inset(-i * 1.5f * d, -i * 1.5f * d)
-                        canvas.drawRoundRect(tmp, rad + i * d, rad + i * d, stroke)
-                    }
-                } else {
-                    stroke.strokeWidth = 1 * d
-                    stroke.color = ThemeFx.alpha(Color.WHITE, 50)
-                    canvas.drawRoundRect(t.r, rad, rad, stroke)
-                }
+            val t = (SystemClock.uptimeMillis() - start) / 1000f
+            if (motion) aurora(canvas, list, t)
+            when (style) {
+                0 -> list.forEachIndexed { i, x -> softGlow(canvas, x, i, t) }
+                1 -> list.forEach { rgb(canvas, it, t) }
+                2 -> list.forEachIndexed { i, x -> runner(canvas, x, i, t) }
+                3 -> list.forEachIndexed { i, x -> glass(canvas, x, i, t) }
+                4 -> circuit(canvas, list, t)
+                5 -> list.forEachIndexed { i, x -> wave(canvas, x, i, t) }
+                else -> list.forEachIndexed { i, x -> onOnly(canvas, x, i) }
             }
             canvas.restore()
-            if (motion) postInvalidateOnAnimation()
+            postInvalidateOnAnimation()
+        }
+
+        /** זוהר רך שנושם */
+        private fun softGlow(c: Canvas, x: Tile, i: Int, t: Float) {
+            val col = colorFor(i, t)
+            val breath = 0.55f + 0.45f * sin(t * 2.2f * sp + i * 0.6f)
+            for (k in 0..3) {
+                stroke.strokeWidth = (2f + k * 3f) * d
+                stroke.color = ThemeFx.alpha(col, a(((210 - k * 55) * breath).toInt()))
+                c.drawPath(x.path, stroke)
+            }
+        }
+
+        /** קשת צבעים שמסתובבת סביב הכפתור */
+        private fun rgb(c: Canvas, x: Tile, t: Float) {
+            val sh = SweepGradient(x.r.centerX(), x.r.centerY(), rainbowColors, null)
+            mx.reset()
+            mx.setRotate((t * 120f * sp) % 360f, x.r.centerX(), x.r.centerY())
+            sh.setLocalMatrix(mx)
+            stroke.shader = sh
+            for (k in 0..2) {
+                stroke.strokeWidth = (2.5f + k * 3.5f) * d
+                stroke.alpha = a(255 - k * 85)
+                c.drawPath(x.path, stroke)
+            }
+            stroke.shader = null
+            stroke.alpha = 255
+        }
+
+        /** נקודת אור שרצה סביב הכפתור, עם זנב */
+        private fun runner(c: Canvas, x: Tile, i: Int, t: Float) {
+            val col = colorFor(i, t)
+            stroke.strokeWidth = 1.2f * d
+            stroke.color = ThemeFx.alpha(col, a(70))
+            c.drawPath(x.path, stroke)
+            val pm = PathMeasure(x.path, true)
+            val head = ((t * 0.45f * sp + i * 0.13f) % 1f) * x.len
+            val tail = x.len * 0.28f
+            for (k in 0..3) {
+                seg.reset()
+                val from = head - tail * (1f - k * 0.22f)
+                segment(pm, x.len, from, head, seg)
+                stroke.strokeWidth = (2f + k * 1.6f) * d
+                stroke.color = ThemeFx.alpha(col, a(90 + k * 50))
+                c.drawPath(seg, stroke)
+            }
+        }
+
+        /** קטע מהמסגרת, גם כשהוא עובר את נקודת ההתחלה */
+        private fun segment(pm: PathMeasure, len: Float, from: Float, to: Float, out: Path) {
+            if (from >= 0f) {
+                pm.getSegment(from, to, out, true)
+            } else {
+                pm.getSegment(len + from, len, out, true)
+                pm.getSegment(0f, to, out, true)
+            }
+        }
+
+        /** זכוכית: מילוי שקוף, קצה עליון בהיר, וברק שעובר באלכסון */
+        private fun glass(c: Canvas, x: Tile, i: Int, t: Float) {
+            val col = colorFor(i, t)
+            fill.shader = LinearGradient(
+                x.r.left, x.r.top, x.r.left, x.r.bottom,
+                ThemeFx.alpha(Color.WHITE, a(70)), ThemeFx.alpha(col, a(40)), Shader.TileMode.CLAMP,
+            )
+            c.drawPath(x.path, fill)
+            fill.shader = null
+            c.save()
+            c.clipPath(x.path)
+            val w = x.r.width() + x.r.height()
+            val pos = x.r.left - x.r.height() + ((t * 0.35f * sp + i * 0.09f) % 1.6f) * w
+            fill.shader = LinearGradient(
+                pos, x.r.top, pos + x.r.height() * 0.8f, x.r.bottom,
+                intArrayOf(Color.TRANSPARENT, ThemeFx.alpha(Color.WHITE, a(120)), Color.TRANSPARENT),
+                null, Shader.TileMode.CLAMP,
+            )
+            c.drawRect(x.r, fill)
+            fill.shader = null
+            c.restore()
+            stroke.strokeWidth = 1.4f * d
+            stroke.shader = LinearGradient(
+                x.r.left, x.r.top, x.r.left, x.r.bottom,
+                ThemeFx.alpha(Color.WHITE, a(230)), ThemeFx.alpha(Color.WHITE, a(40)), Shader.TileMode.CLAMP,
+            )
+            c.drawPath(x.path, stroke)
+            stroke.shader = null
+        }
+
+        /** מעגל חשמלי: קווים דקים בין כפתורים שכנים, ופולסים של אור שרצים עליהם */
+        private fun circuit(c: Canvas, list: List<Tile>, t: Float) {
+            list.forEachIndexed { i, x ->
+                val col = colorFor(i, t)
+                stroke.strokeWidth = 1.6f * d
+                stroke.color = ThemeFx.alpha(col, a(170))
+                c.drawPath(x.path, stroke)
+                // השכן הקרוב מימין ומלמטה
+                val right = list.filter { it !== x && it.r.left >= x.r.right - 2 && abs(it.r.centerY() - x.r.centerY()) < x.r.height() }
+                    .minByOrNull { it.r.left - x.r.right }
+                val below = list.filter { it !== x && it.r.top >= x.r.bottom - 2 && abs(it.r.centerX() - x.r.centerX()) < x.r.width() }
+                    .minByOrNull { it.r.top - x.r.bottom }
+                listOfNotNull(right, below).forEachIndexed { k, o ->
+                    val horizontal = o === right
+                    val x1 = if (horizontal) x.r.right else x.r.centerX()
+                    val y1 = if (horizontal) x.r.centerY() else x.r.bottom
+                    val x2 = if (horizontal) o.r.left else o.r.centerX()
+                    val y2 = if (horizontal) o.r.centerY() else o.r.top
+                    // קו עם "שבירה" באמצע, כמו פס על לוח חשמלי
+                    val mxp = (x1 + x2) / 2f
+                    val myp = (y1 + y2) / 2f
+                    seg.reset()
+                    seg.moveTo(x1, y1)
+                    if (horizontal) { seg.lineTo(mxp, y1); seg.lineTo(mxp, y2) } else { seg.lineTo(x1, myp); seg.lineTo(x2, myp) }
+                    seg.lineTo(x2, y2)
+                    stroke.strokeWidth = 1.2f * d
+                    stroke.color = ThemeFx.alpha(col, a(110))
+                    c.drawPath(seg, stroke)
+                    // פולס
+                    val f = (t * 0.8f * sp + i * 0.21f + k * 0.5f) % 1f
+                    val px = x1 + (x2 - x1) * f
+                    val py = y1 + (y2 - y1) * f
+                    glow.shader = RadialGradient(px, py, 7 * d, intArrayOf(ThemeFx.alpha(col, a(255)), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+                    c.drawCircle(px, py, 7 * d, glow)
+                    glow.shader = null
+                }
+            }
+        }
+
+        /** גל צבעוני שממלא את תחתית הכפתור */
+        private fun wave(c: Canvas, x: Tile, i: Int, t: Float) {
+            val col = colorFor(i, t)
+            c.save()
+            c.clipPath(x.path)
+            val level = x.r.bottom - x.r.height() * (0.3f + 0.12f * sin(t * 0.9f * sp + i))
+            val amp = min(x.r.height(), 60 * d) * 0.08f
+            val wl = max(x.r.width(), 40 * d)
+            seg.reset()
+            seg.moveTo(x.r.left, x.r.bottom)
+            var px = x.r.left
+            while (px <= x.r.right + 4) {
+                seg.lineTo(px, level + amp * sin((px - x.r.left) / wl * 6.283f + t * 3f * sp))
+                px += 4 * d
+            }
+            seg.lineTo(x.r.right, x.r.bottom)
+            seg.close()
+            fill.color = ThemeFx.alpha(col, a(110))
+            c.drawPath(seg, fill)
+            c.restore()
+            stroke.strokeWidth = 1.3f * d
+            stroke.color = ThemeFx.alpha(col, a(160))
+            c.drawPath(x.path, stroke)
+        }
+
+        /** רק הכפתורים הדלוקים זוהרים, הכבויים במסגרת עמומה */
+        private fun onOnly(c: Canvas, x: Tile, i: Int) {
+            if (x.on) {
+                fill.color = ThemeFx.alpha(accent, a(60))
+                c.drawPath(x.path, fill)
+                for (k in 0..2) {
+                    stroke.strokeWidth = (1.5f + k * 2.5f) * d
+                    stroke.color = ThemeFx.alpha(accent, a(220 - k * 70))
+                    tmp.set(x.r)
+                    tmp.inset(-k * 1.5f * d, -k * 1.5f * d)
+                    c.drawRoundRect(tmp, x.rad + k * d, x.rad + k * d, stroke)
+                }
+            } else {
+                stroke.strokeWidth = 1 * d
+                stroke.color = ThemeFx.alpha(Color.WHITE, 50)
+                c.drawPath(x.path, stroke)
+            }
         }
 
         /** שלושה כתמי אור שזזים לאט מאחורי הכפתורים */
-        private fun aurora(c: Canvas, list: List<Tile>) {
+        private fun aurora(c: Canvas, list: List<Tile>, el: Float) {
             var l = Float.MAX_VALUE
             var t = Float.MAX_VALUE
             var r = 0f
@@ -188,16 +435,15 @@ internal object QsTheme {
             }
             val pad = 24 * d
             l -= pad; t -= pad; r += pad; b += pad
-            val el = (SystemClock.uptimeMillis() - start) / 1000f
             val rad = max(r - l, b - t) * 0.45f
             c.save()
             c.clipRect(l, t, r, b)
             for (i in 0..2) {
-                val cx = l + (r - l) * (0.5f + 0.4f * sin(el * 0.4f + i * 2.1f))
-                val cy = t + (b - t) * (0.5f + 0.4f * cos(el * 0.3f + i * 1.7f))
+                val cx = l + (r - l) * (0.5f + 0.4f * sin(el * 0.4f * sp + i * 2.1f))
+                val cy = t + (b - t) * (0.5f + 0.4f * cos(el * 0.3f * sp + i * 1.7f))
                 glow.shader = RadialGradient(
                     cx, cy, rad,
-                    intArrayOf(ThemeFx.alpha(colors[i], 60), Color.TRANSPARENT),
+                    intArrayOf(ThemeFx.alpha(auroraColors[i], a(60)), Color.TRANSPARENT),
                     null, Shader.TileMode.CLAMP,
                 )
                 c.drawCircle(cx, cy, rad, glow)
