@@ -103,17 +103,21 @@ object KitzKeyboard {
     }
 
     /** המקלדת מופעלת בהגדרות הטלפון (ברשימת המקלדות) */
-    fun enabled(c: Context): Boolean {
-        val flat = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_INPUT_METHODS) ?: return false
-        val mine = ids(c)
-        return flat.split(":").any { id -> mine.any { it.equals(id, ignoreCase = true) } }
-    }
+    fun enabled(c: Context): Boolean = runCatching {
+        // מאנדרואיד 14 אסור לקרוא את רשימת המקלדות מההגדרות; שואלים את מנהל המקלדות
+        val imm = c.getSystemService(InputMethodManager::class.java) ?: return@runCatching false
+        imm.enabledInputMethodList.any { it.packageName == c.packageName }
+    }.getOrDefault(false)
 
     /** המקלדת היא זו שנבחרה עכשיו */
-    fun active(c: Context): Boolean {
-        val cur = Settings.Secure.getString(c.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) ?: return false
-        return ids(c).any { it.equals(cur, ignoreCase = true) }
-    }
+    fun active(c: Context): Boolean = runCatching {
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            c.getSystemService(InputMethodManager::class.java)?.currentInputMethodInfo?.packageName == c.packageName
+        } else {
+            val cur = Settings.Secure.getString(c.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            cur != null && ids(c).any { it.equals(cur, ignoreCase = true) }
+        }
+    }.getOrDefault(false)
 
     /** פותח את רשימת המקלדות בהגדרות, כדי להדליק את המקלדת של קיצורים */
     fun openSettings(c: Context) {
