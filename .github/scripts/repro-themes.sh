@@ -6,6 +6,10 @@ adb install -r -g "$APK"
 adb logcat -c
 adb shell monkey -p com.kitzurim.app -c android.intent.category.LAUNCHER 1
 sleep 8
+adb shell wm size
+sz=$(adb shell wm size | grep -o "[0-9]*x[0-9]*" | tail -1)
+W=${sz%x*}; H=${sz#*x}
+SX=$((W/2)); Y1=$((H*3/4)); Y2=$((H/4))
 found=""
 for i in $(seq 1 12); do
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
@@ -14,7 +18,7 @@ for i in $(seq 1 12); do
   grep -o 'text="[^"]*"' ui.xml | head -60
   b=$(grep -o 'text="ערכות נושא"[^>]*bounds="[^"]*"' ui.xml | head -1 | grep -o 'bounds="[^"]*"')
   if [ -n "$b" ]; then found="$b"; break; fi
-  adb shell input swipe 540 1700 540 700 300
+  adb shell input swipe $SX $Y1 $SX $Y2 400
   sleep 2
 done
 echo "FOUND: $found"
@@ -27,7 +31,7 @@ if [ -n "$found" ]; then
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb pull /sdcard/ui.xml ui.xml >/dev/null
   echo "--- after tap ---"; grep -o 'text="[^"]*"' ui.xml | head -40
   # גוללים בדף כדי שכל החלקים יצוירו
-  for j in 1 2 3 4 5 6; do adb shell input swipe 540 1700 540 600 300; sleep 2; done
+  for j in 1 2 3 4 5 6; do adb shell input swipe $SX $Y1 $SX $Y2 400; sleep 2; done
 fi
 echo "===== CRASH LOG ====="
 adb logcat -d -b crash
