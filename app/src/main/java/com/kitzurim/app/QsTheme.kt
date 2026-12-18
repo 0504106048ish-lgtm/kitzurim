@@ -51,6 +51,7 @@ internal object QsTheme {
     private var pending = false
     private var demoUntil = 0L
     private var lastLog = 0L
+    private var lastInfo = 0L
 
     private val offRx = listOf("כבוי", "מושבת", "לא זמין", "off", "unavailable", "disabled")
         .map { Regex("(^|\\W)" + Regex.escape(it) + "(\\W|$)") }
@@ -144,7 +145,20 @@ internal object QsTheme {
             val raw = ArrayList<Pair<Rect, Boolean>>()
             val names = ArrayList<String>()
             collect(root, raw, names, p, d, intArrayOf(0))
-            if (raw.size >= 3) return raw
+            if (raw.size >= 3) {
+                // בלי כפולים: כפתור פנימי שתופס בדיוק את אותו מקום כמו זה שמסביבו
+                val uniq = ArrayList<Pair<Rect, Boolean>>()
+                for (x in raw) {
+                    if (uniq.none { (u, _) -> abs(u.left - x.first.left) < 6 && abs(u.top - x.first.top) < 6 && abs(u.right - x.first.right) < 6 && abs(u.bottom - x.first.bottom) < 6 }) uniq.add(x)
+                }
+                val now = SystemClock.uptimeMillis()
+                if (now - lastInfo > 10 * 60_000) {
+                    lastInfo = now
+                    val big = uniq.count { it.first.height() > 96 * d }
+                    ActivityLog.add(s, "⚡", "הגדרות מהירות: נמצאו ${uniq.size} חלקים (${big} גדולים: נגן, התראות)")
+                }
+                return uniq
+            }
             // הפאנל פתוח אבל לא נמצאו כפתורים: כותבים ביומן מה כן נמצא (פעם בדקה), כדי שאפשר יהיה לתקן
             val now = SystemClock.uptimeMillis()
             if (now - lastLog > 60_000) {
@@ -156,8 +170,8 @@ internal object QsTheme {
     }
 
     /**
-     * כפתור = הצומת הכי חיצוני שאפשר ללחוץ עליו (או מחוון), בגודל של כפתור:
-     * לא קטן מ-36dp ולא כל הפאנל. מה שבתוכו (למשל כפתורי הנגן) לא מקבל מסגרת נפרדת
+     * כל מה שאפשר ללחוץ עליו (או מחוון), בגודל של כפתור: לא קטן מ-36dp ולא כל הפאנל.
+     * גם מה שבתוך כרטיס (הכפתורים העגולים, כפתורי הנגן) מקבל אפקט משלו
      */
     private fun collect(
         n: AccessibilityNodeInfo,
@@ -167,19 +181,26 @@ internal object QsTheme {
         d: Float,
         count: IntArray,
     ) {
-        if (count[0]++ > 900 || out.size > 60) return
+        if (count[0]++ > 3000 || out.size > 120) return
         if (!n.isVisibleToUser) return
         val r = Rect()
         n.getBoundsInScreen(r)
         val cls = n.className?.toString() ?: ""
         val slider = n.rangeInfo != null || cls.contains("SeekBar") || cls.contains("Slider")
         val minS = (36 * d).toInt()
+        // מחוון (למשל פס ההתקדמות של השיר) יכול להיות דק
+        val minH = if (slider) (12 * d).toInt() else minS
         if ((n.isClickable || n.isLongClickable || slider) &&
             r.top > 20 * d &&
-            r.width() in minS..(p.x * 0.96f).toInt() &&
-            r.height() in minS..(p.y * 0.5f).toInt()
+            r.width() in minS..p.x &&
+            r.height() in minH..(p.y * 0.75f).toInt()
         ) {
             out.add(shapeOf(n, r, d) to isOn(n))
+            // גם מה שבתוכו (הכפתורים העגולים בתוך הכרטיס, כפתורי הנגן, העיגול שבתוך Wi-Fi) מקבל אפקט משלו
+            for (i in 0 until n.childCount) {
+                val c = n.getChild(i) ?: continue
+                collect(c, out, names, p, d, count)
+            }
             return
         }
         if (names.size < 30) {
@@ -199,8 +220,10 @@ internal object QsTheme {
     private fun shapeOf(n: AccessibilityNodeInfo, r: Rect, d: Float): Rect {
         val w = r.width()
         val h = r.height()
-        // כפתור ריבועי או רחב (גלולה, מחוון, נגן): הצורה היא הכפתור כולו
-        if (h <= w * 1.12f) return Rect(r)
+        // כפתור ריבועי או רחב (גלולה, נגן), או מחוון גבוה (בהירות, עוצמה): הצורה היא הכפתור כולו
+        val cls = n.className?.toString() ?: ""
+        val slider = n.rangeInfo != null || cls.contains("SeekBar") || cls.contains("Slider")
+        if (h <= w * 1.12f || h > w * 1.7f || slider) return Rect(r)
         var best: Rect? = null
         fun look(x: AccessibilityNodeInfo, depth: Int) {
             if (depth > 4) return
@@ -228,7 +251,7 @@ internal object QsTheme {
         val w = f.width()
         val h = f.height()
         val small = min(w, h)
-        val rad = if (small <= 96 * d || abs(w - h) < max(w, h) * 0.15f && small <= 120 * d) small / 2f else 28 * d
+        val rad = if (small <= 96 * d || abs(w - h) < max(w, h) * 0.15f && small <= 120 * d) small / 2f else min(34 * d, small / 2f)
         val path = Path().apply { addRoundRect(f, rad, rad, Path.Direction.CW) }
         val len = PathMeasure(path, true).length
         return Tile(f, on, rad, path, len)
