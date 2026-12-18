@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- הטפט החי של קיצורים: תמונה שזזה בהטיה, או שמשתנה לפי השעה ומזג האוויר -->
+<wallpaper xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/app_name" />

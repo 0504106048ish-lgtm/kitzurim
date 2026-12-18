@@ -63,6 +63,9 @@ class AutoSendService : AccessibilityService() {
         // זיהוי מתקשר: השם מהחלון של Truecaller
         if (event != null) runCatching { CallerId.onEvent(this, event) }
 
+        // ערכות נושא: הגדרות מהירות מעוצבות, אנימציה בפתיחת אפליקציה
+        if (event != null) runCatching { ThemeFx.onEvent(this, event) }
+
         if (!AutoSend.armed(this)) return
         if (event?.packageName?.toString()?.startsWith("com.whatsapp") != true) return
         val root = rootInActiveWindow ?: return
@@ -97,15 +100,22 @@ class AutoSendService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         NotchOverlay.attach(this)
+        // ערכות נושא: מה שמצויר על המסך (התראות, מסך נעילה, אנימציות, שעון מאחורי הדמות)
+        runCatching { ThemeFx.attach(this) }
+        runCatching { DepthClock.attach(this) }
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         NotchOverlay.detach()
+        runCatching { ThemeFx.detach() }
+        runCatching { DepthClock.detach() }
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         NotchOverlay.detach()
+        runCatching { ThemeFx.detach() }
+        runCatching { DepthClock.detach() }
         super.onDestroy()
     }
 
@@ -114,5 +124,6 @@ class AutoSendService : AccessibilityService() {
         super.onConfigurationChanged(newConfig)
         NotchOverlay.refresh()
         FloatApp.refresh()
+        runCatching { ThemeFx.refresh() }
     }
 }

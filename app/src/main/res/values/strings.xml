@@ -5,4 +5,8 @@
     <string name="auto_send_label">קיצורים</string>
     <string name="fav_widget_desc">המועדפים שלך: לחיצה מחייגת מיד</string>
     <string name="fav_widget_label">מועדפים</string>
+    <string name="wx_widget_desc">מזג האוויר עכשיו, ברקע שמשתנה ביום ובלילה</string>
+    <string name="wx_widget_label">מזג אוויר</string>
+    <string name="badges_widget_desc">כמה התראות יש בכל אפליקציה</string>
+    <string name="badges_widget_label">התראות</string>
 </resources>

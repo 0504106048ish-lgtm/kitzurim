@@ -318,6 +318,9 @@ class ReplyListener : NotificationListenerService() {
         LivePill.callNotificationRemoved(sbn.key)
         LivePill.notificationGone(sbn.key)
         LivePill.navRemoved(sbn.key)
+        // ערכות נושא: הכרטיס המעוצב נסגר, והווידג׳ט של ההתראות מתעדכן
+        runCatching { ThemeFx.onNotificationRemoved(sbn.key) }
+        runCatching { BadgesWidget.onNotifications(this, activeNotifications) }
         // הורדה שנעלמה כמעט בסוף: כנראה הסתיימה
         val p = NotchOverlay.downloadEnded(sbn.key)
         val name = downloadNames.remove(sbn.key)
@@ -329,6 +332,9 @@ class ReplyListener : NotificationListenerService() {
         runCatching { CallerId.onNotification(this, sbn) }
         runCatching { LastChat.record(this, sbn) }
         runCatching { WaPhotos.record(this, sbn) }
+        // ערכות נושא: כרטיס התראה מעוצב, פס הנעילה, והווידג׳ט של ההתראות
+        runCatching { ThemeFx.onNotificationPosted(this, sbn) }
+        runCatching { BadgesWidget.onNotifications(this, activeNotifications) }
         if (!AutoPrefs.drivingActive(this)) return
         if (sbn.packageName != "com.whatsapp" && sbn.packageName != "com.whatsapp.w4b") return
         val n = sbn.notification

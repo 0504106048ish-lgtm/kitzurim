@@ -60,4 +60,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     // שקט לפי מקום: שירות המיקום של הטלפון יודע מתי נכנסת למקום ויצאת ממנו
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    // ערכות נושא: שעון מאחורי הדמות (גזירת הדמות מהתמונה, בטלפון עצמו)
+    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+    // ערכות נושא: תרגום במקלדת (בטלפון עצמו)
+    implementation("com.google.mlkit:translate:17.0.3")
 }

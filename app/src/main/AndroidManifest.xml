@@ -47,6 +47,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- לבקש מסמסונג לא לעצור את האוטומציות -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- ערכות נושא: טפט, פס הנעילה (יומן וצעדים) -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
 
     <!-- בשביל "פתיחת אפליקציה": לראות אילו אפליקציות יש בטלפון -->
     <queries>
@@ -297,5 +301,55 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/update_paths" />
         </provider>
+        <!-- ערכות נושא: וידג׳ט מזג אוויר -->
+        <receiver
+            android:name=".WeatherWidget"
+            android:exported="true"
+            android:label="@string/wx_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/weather_widget" />
+        </receiver>
+        <!-- ערכות נושא: וידג׳ט כמה התראות בכל אפליקציה -->
+        <receiver
+            android:name=".BadgesWidget"
+            android:exported="true"
+            android:label="@string/badges_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/badges_widget" />
+        </receiver>
+        <!-- ערכות נושא: הטפט החי של קיצורים -->
+        <service
+            android:name=".KitzWallpaper"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/kitz_wallpaper" />
+        </service>
+        <!-- ערכות נושא: המקלדת של קיצורים -->
+        <service
+            android:name=".KitzKeyboardService"
+            android:exported="true"
+            android:label="@string/kb_label"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/kitz_ime" />
+        </service>
     </application>
 </manifest>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- המקלדת של קיצורים: עברית ואנגלית -->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype
+        android:label="@string/kb_sub_he"
+        android:imeSubtypeLocale="iw"
+        android:imeSubtypeMode="keyboard" />
+    <subtype
+        android:label="@string/kb_sub_en"
+        android:imeSubtypeLocale="en_US"
+        android:imeSubtypeMode="keyboard" />
+</input-method>

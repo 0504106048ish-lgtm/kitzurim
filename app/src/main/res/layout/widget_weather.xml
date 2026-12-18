@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- וידג'ט מזג אוויר: הרקע משתנה ביום, בלילה ובגשם -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wx_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal"
+    android:layoutDirection="rtl"
+    android:gravity="center_vertical"
+    android:background="@drawable/widget_wx_day"
+    android:padding="14dp">
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/wx_place" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="מזג אוויר" android:textColor="#FFFFFFFF" android:textSize="13sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:gravity="right" />
+        <TextView android:id="@+id/wx_temp" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="--°" android:textColor="#FFFFFFFF" android:textSize="40sp" android:gravity="right" android:includeFontPadding="false" />
+        <TextView android:id="@+id/wx_desc" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="נוגעים כדי לרענן" android:textColor="#DDFFFFFF" android:textSize="12sp" android:maxLines="1" android:gravity="right" />
+    </LinearLayout>
+    <TextView android:id="@+id/wx_icon" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🌤️" android:textSize="46sp" />
+</LinearLayout>

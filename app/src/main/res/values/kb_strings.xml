@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kb_label">מקלדת קיצורים</string>
+    <string name="kb_sub_he">עברית</string>
+    <string name="kb_sub_en">English</string>
+</resources>
