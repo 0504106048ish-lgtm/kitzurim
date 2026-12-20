@@ -202,6 +202,7 @@ internal object QsTheme {
         p: Point,
         d: Float,
         count: IntArray,
+        inPlayer: Boolean = false,
     ) {
         if (count[0]++ > 3000 || out.size > 120) return
         if (!n.isVisibleToUser) return
@@ -218,20 +219,23 @@ internal object QsTheme {
             r.height() in minH..(p.y * 0.75f).toInt()
         ) {
             // קבוצה (כרטיס שיש בו כמה כפתורים, למשל הנגן או ריבוע הכפתורים): לא מסמנים אותה, רק את הכפתורים שבתוכה
-            if (slider || clickableInside(n, 0, intArrayOf(0)) < 2) {
+            val group = !slider && clickableInside(n, 0, intArrayOf(0)) >= 2
+            // הנגן: בלי מסגרת סביב הכרטיס, אבל הכפתורים העגולים שבתוכו (הקודם, הפעלה, הבא) מסומנים
+            val player = inPlayer || (group && hasMedia(n, 0))
+            if (!group) {
                 out.add(shapeOf(n, r, d) to isOn(n))
                 // מחוון דק ושוכב (פס ההתקדמות של השיר) לא מעניין; מחוון גבוה (בהירות, עוצמה) כן
                 val thinBar = slider && r.height() < 44 * d && r.width() > r.height() * 3
                 if (thinBar) out.removeAt(out.size - 1)
                 else {
-                    strong.add(slider || n.isCheckable || hasState(n) || isMedia(n))
+                    strong.add(slider || n.isCheckable || hasState(n) || isMedia(n) || (inPlayer && abs(r.width() - r.height()) < max(r.width(), r.height()) * 0.2f))
                     labels.add((n.contentDescription ?: n.text)?.toString()?.take(14) ?: "")
                 }
             }
             // גם מה שבתוכו (הכפתורים העגולים בתוך הכרטיס, כפתורי הנגן, העיגול שבתוך Wi-Fi) מקבל אפקט משלו
             for (i in 0 until n.childCount) {
                 val c = n.getChild(i) ?: continue
-                collect(c, out, strong, labels, names, p, d, count)
+                collect(c, out, strong, labels, names, p, d, count, player)
             }
             return
         }
@@ -241,7 +245,7 @@ internal object QsTheme {
         }
         for (i in 0 until n.childCount) {
             val c = n.getChild(i) ?: continue
-            collect(c, out, strong, labels, names, p, d, count)
+            collect(c, out, strong, labels, names, p, d, count, inPlayer)
         }
     }
 
@@ -255,6 +259,16 @@ internal object QsTheme {
     private fun isMedia(n: AccessibilityNodeInfo): Boolean {
         val t = (n.contentDescription ?: n.text)?.toString()?.lowercase() ?: return false
         return t.length < 30 && mediaWords.any { t.contains(it) }
+    }
+
+    /** יש בתוך הצומת כפתור של נגן (הפעלה, השהיה, הבא, הקודם) */
+    private fun hasMedia(n: AccessibilityNodeInfo, depth: Int): Boolean {
+        if (depth > 7) return false
+        for (i in 0 until n.childCount) {
+            val c = n.getChild(i) ?: continue
+            if (isMedia(c) || hasMedia(c, depth + 1)) return true
+        }
+        return false
     }
 
     /** כמה כפתורים יש בתוך הצומת (עוצרים ב-2) */
