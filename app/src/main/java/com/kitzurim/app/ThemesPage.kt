@@ -177,7 +177,7 @@ fun ThemesPage(onChanged: () -> Unit) {
     // ---------- התראות ----------
     Section {
         Title("💬 התראות מעוצבות")
-        Hint("כרטיס זכוכית למעלה כשמגיעה הודעה. ההתראה הרגילה של הטלפון נשארת.")
+        Hint("כרטיס זכוכית למעלה כשמגיעה הודעה, במקום הגלולה שסביב המצלמה. ההתראה הרגילה של הטלפון נשארת.")
         Line("כרטיס זכוכית", ThemePrefs.bool(ctx, ThemePrefs.GLASS_NOTIF), demo = "glass") { flip(ThemePrefs.GLASS_NOTIF, it) }
         if (ThemePrefs.bool(ctx, ThemePrefs.GLASS_NOTIF)) {
             Line("🙈 להסתיר את התוכן עד שנוגעים", ThemePrefs.bool(ctx, ThemePrefs.GLASS_PRIVATE)) { flip(ThemePrefs.GLASS_PRIVATE, it) }

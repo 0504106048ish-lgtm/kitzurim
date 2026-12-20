@@ -142,9 +142,18 @@ internal object QsTheme {
             if (b.height() < p.y * 0.55f) continue
             val root = w.root ?: continue
             if (root.packageName?.toString() != SYSUI) continue
-            val raw = ArrayList<Pair<Rect, Boolean>>()
+            val all = ArrayList<Pair<Rect, Boolean>>()
+            val strong = ArrayList<Boolean>()
             val names = ArrayList<String>()
-            collect(root, raw, names, p, d, intArrayOf(0))
+            collect(root, all, strong, names, p, d, intArrayOf(0))
+            // רק מה שבאמת כפתור עם רקע משלו: מתג (דלוק/כבוי), מחוון, כפתור נגן, משהו גדול,
+            // או אחד מכמה כפתורים באותו גודל (הריבוע של הכפתורים העגולים).
+            // סמל קטן בלי רקע (הגדרות, כיבוי, עריכה, הפס הקטן, המפתח שליד "הארגון שלך") לא מסומן
+            val big = (60 * d).toInt()
+            val raw = all.filterIndexed { i, (r, _) ->
+                strong[i] || (r.width() >= big && r.height() >= big) ||
+                    all.count { (o, _) -> abs(o.width() - r.width()) < 6 && abs(o.height() - r.height()) < 6 } >= 4
+            }
             if (raw.size >= 3) {
                 // בלי כפולים: כפתור פנימי שתופס בדיוק את אותו מקום כמו זה שמסביבו
                 val uniq = ArrayList<Pair<Rect, Boolean>>()
@@ -176,6 +185,7 @@ internal object QsTheme {
     private fun collect(
         n: AccessibilityNodeInfo,
         out: MutableList<Pair<Rect, Boolean>>,
+        strong: MutableList<Boolean>,
         names: MutableList<String>,
         p: Point,
         d: Float,
@@ -196,11 +206,14 @@ internal object QsTheme {
             r.height() in minH..(p.y * 0.75f).toInt()
         ) {
             // קבוצה (כרטיס שיש בו כמה כפתורים, למשל הנגן או ריבוע הכפתורים): לא מסמנים אותה, רק את הכפתורים שבתוכה
-            if (slider || clickableInside(n, 0, intArrayOf(0)) < 2) out.add(shapeOf(n, r, d) to isOn(n))
+            if (slider || clickableInside(n, 0, intArrayOf(0)) < 2) {
+                out.add(shapeOf(n, r, d) to isOn(n))
+                strong.add(slider || n.isCheckable || hasState(n) || isMedia(n))
+            }
             // גם מה שבתוכו (הכפתורים העגולים בתוך הכרטיס, כפתורי הנגן, העיגול שבתוך Wi-Fi) מקבל אפקט משלו
             for (i in 0 until n.childCount) {
                 val c = n.getChild(i) ?: continue
-                collect(c, out, names, p, d, count)
+                collect(c, out, strong, names, p, d, count)
             }
             return
         }
@@ -210,8 +223,20 @@ internal object QsTheme {
         }
         for (i in 0 until n.childCount) {
             val c = n.getChild(i) ?: continue
-            collect(c, out, names, p, d, count)
+            collect(c, out, strong, names, p, d, count)
         }
+    }
+
+    /** למתג יש מצב (פועל/כבוי) שהמערכת מדווחת */
+    private fun hasState(n: AccessibilityNodeInfo): Boolean =
+        Build.VERSION.SDK_INT >= 30 && !n.stateDescription.isNullOrBlank()
+
+    private val mediaWords = listOf("הפעל", "השהה", "השהיה", "הבא", "הקודם", "נגן", "play", "pause", "next", "previous", "prev")
+
+    /** כפתור של הנגן (הפעלה, השהיה, הבא, הקודם) */
+    private fun isMedia(n: AccessibilityNodeInfo): Boolean {
+        val t = (n.contentDescription ?: n.text)?.toString()?.lowercase() ?: return false
+        return t.length < 30 && mediaWords.any { t.contains(it) }
     }
 
     /** כמה כפתורים יש בתוך הצומת (עוצרים ב-2) */
