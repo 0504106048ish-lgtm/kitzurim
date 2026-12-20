@@ -16,6 +16,8 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.SystemClock
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
@@ -39,7 +41,9 @@ internal object QsTheme {
     val styles = listOf("✨ זוהר רך", "🌈 אורות RGB", "🏃 ניאון רץ", "💧 זכוכית", "🔌 מעגל חשמלי", "🌊 גל", "💡 רק הדלוקים")
 
     /** path = הצורה המדויקת של הכפתור (למילוי); ring = טבעת קצת מחוץ לו (לקווים ולזוהר), כדי שהאפקט יקיף את הכפתור ולא יכסה אותו */
-    private class Tile(val r: RectF, val on: Boolean, val rad: Float, val path: Path, val ring: Path, val len: Float)
+    private class Tile(val r: RectF, val on: Boolean, val rad: Float, val path: Path, val ring: Path, val len: Float) {
+        val pm = PathMeasure(ring, true)
+    }
 
     private var view: View? = null
     @Volatile private var tiles: List<Tile> = emptyList()
@@ -68,8 +72,11 @@ internal object QsTheme {
         schedule(s)
     }
 
-    /** בודקים שוב בעוד רגע (לא יותר מפעם ב-120ms) */
-    fun schedule(s: AccessibilityService) {
+    /** הסריקה של הפאנל רצה ברקע, כדי שהאנימציה (שמצוירת בחוט הראשי) לא תיעצר באמצע */
+    private val bg: Handler by lazy { Handler(HandlerThread("qs-scan").apply { start() }.looper) }
+
+    /** בודקים שוב בעוד רגע: מהר כשהפאנל זז, לאט כשהוא עומד */
+    fun schedule(s: AccessibilityService, delay: Long = 140) {
         if (!enabled(s)) {
             if (view != null) hide()
             return
@@ -77,9 +84,22 @@ internal object QsTheme {
         if (pending) return
         pending = true
         ThemeFx.main.postDelayed({
-            pending = false
-            runCatching { scan(s) }.onFailure { hide() }
-        }, 140)
+            if (ThemeFx.service == null || !enabled(s)) {
+                pending = false
+                hide()
+                return@postDelayed
+            }
+            val p = ThemeFx.screen(s)
+            val d = s.resources.displayMetrics.density
+            bg.post {
+                val found = runCatching { findTiles(s, p, d) }.getOrNull()
+                val built = if (found != null && found.size >= 3) runCatching { found.map { tile(it.first, it.second, d) } }.getOrNull() else null
+                ThemeFx.main.post {
+                    pending = false
+                    runCatching { apply(s, found, built) }.onFailure { hide() }
+                }
+            }
+        }, delay)
     }
 
     fun hide() {
@@ -91,15 +111,13 @@ internal object QsTheme {
         fadeTarget = 0f
     }
 
-    private fun scan(s: AccessibilityService) {
+    /** התוצאה של הסריקה (בחוט הראשי) */
+    private fun apply(s: AccessibilityService, found: List<Pair<Rect, Boolean>>?, built: List<Tile>?) {
         if (ThemeFx.service == null || !enabled(s)) {
             hide()
             return
         }
-        val p = ThemeFx.screen(s)
-        val d = s.resources.displayMetrics.density
-        val found = findTiles(s, p, d)
-        if (found == null || found.size < 3) {
+        if (found == null || built == null || found.size < 3) {
             // הפאנל נסגר (או רגע באמצע שינוי): מעמעמים מיד, ומסירים רק אם זה נמשך
             fadeTarget = 0f
             candidate = emptyList()
@@ -110,7 +128,7 @@ internal object QsTheme {
         if (same(found, candidate)) {
             // המיקום לא זז מאז הבדיקה הקודמת: הפאנל במקום, מציירים
             if (tiles.isEmpty() || !same(found, tiles.map { Rect(it.r.left.toInt(), it.r.top.toInt(), it.r.right.toInt(), it.r.bottom.toInt()) })) {
-                tiles = found.map { tile(it.first, it.second, d) }
+                tiles = built
             }
             fadeTarget = 1f
         } else {
@@ -120,7 +138,7 @@ internal object QsTheme {
         candidate = found.map { it.first }
         if (view == null) create(s)
         // ממשיכים לבדוק כל עוד הפאנל פתוח, כדי לתפוס תזוזה גם בלי אירוע
-        schedule(s)
+        schedule(s, if (fadeTarget == 1f) 450 else 140)
     }
 
     private fun same(a: List<Pair<Rect, Boolean>>, b: List<Rect>): Boolean {
@@ -172,10 +190,8 @@ internal object QsTheme {
                 if (now - lastInfo > 10 * 60_000) {
                     lastInfo = now
                     val skipped = labels.filterIndexed { i, _ -> !keep[i] }.filter { it.isNotBlank() }.take(10)
-                    ActivityLog.add(
-                        s, "⚡",
-                        "הגדרות מהירות: מסומנים ${uniq.size} כפתורים" + if (skipped.isEmpty()) "" else ". דילגתי על: " + skipped.joinToString(", "),
-                    )
+                    val line = "הגדרות מהירות: מסומנים ${uniq.size} כפתורים" + if (skipped.isEmpty()) "" else ". דילגתי על: " + skipped.joinToString(", ")
+                    ThemeFx.main.post { ActivityLog.add(s, "⚡", line) }
                 }
                 return uniq
             }
@@ -183,7 +199,8 @@ internal object QsTheme {
             val now = SystemClock.uptimeMillis()
             if (now - lastLog > 60_000) {
                 lastLog = now
-                ActivityLog.add(s, "⚡", "הגדרות מהירות: נמצאו רק ${raw.size} כפתורים. בחלון: " + names.take(12).joinToString(", "))
+                val line = "הגדרות מהירות: נמצאו רק ${raw.size} כפתורים. בחלון: " + names.take(12).joinToString(", ")
+                ThemeFx.main.post { ActivityLog.add(s, "⚡", line) }
             }
         }
         return null
@@ -356,7 +373,9 @@ internal object QsTheme {
             speed = ThemePrefs.float(s, ThemePrefs.QS_SPEED, 1f),
             motion = ThemePrefs.bool(s, ThemePrefs.QS_MOTION) || demo,
         )
-        if (runCatching { wm.addView(v, ThemeFx.fullParams(s)) }.isFailure) return null
+        // ציור במעבד הגרפי: בלי זה חלון של שירות מצויר לאט, והאנימציה נתקעת
+        val lp = ThemeFx.fullParams(s).apply { flags = flags or android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED }
+        if (runCatching { wm.addView(v, lp) }.isFailure) return null
         view = v
         return v
     }
@@ -459,7 +478,7 @@ internal object QsTheme {
             stroke.strokeWidth = 1.2f * d
             stroke.color = ThemeFx.alpha(col, a(70))
             c.drawPath(x.ring, stroke)
-            val pm = PathMeasure(x.ring, true)
+            val pm = x.pm
             val head = ((t * 0.45f * sp + i * 0.13f) % 1f) * x.len
             val tail = x.len * 0.28f
             for (k in 0..3) {
