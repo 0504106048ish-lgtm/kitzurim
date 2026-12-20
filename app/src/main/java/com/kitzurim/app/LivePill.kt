@@ -146,8 +146,10 @@ object LivePill {
         if (!fromRing) FaceDown.noteMessage(msg?.sender ?: sender)
         // הקשה על העיגול הדלוק: מראים גם אם הגלולה של הודעות כבויה
         if (!fromRing && (!NotchPrefs.pill(s) || !NotchPrefs.pillMessages(s))) return
-        // כרטיס הזכוכית (ערכות נושא) דלוק: הוא מראה את ההודעה, אז הגלולה לא מראה אותה שוב
-        if (!fromRing && ThemePrefs.bool(s, ThemePrefs.GLASS_NOTIF)) return
+        // כרטיס הזכוכית (ערכות נושא) דלוק: הוא מראה את ההודעה, אז הגלולה לא מראה אותה שוב.
+        // רק כשהמסך דלוק ופתוח: במסך כבוי או נעול הכרטיס לא מופיע, אז הגלולה כן (אחרת המסך השחור של
+        // "הודעה כשהמסך כבוי" נדלק בלי כלום ונכבה מיד, בכל הודעה)
+        if (!fromRing && ThemePrefs.bool(s, ThemePrefs.GLASS_NOTIF) && ThemeFx.interactive(s) && !ThemeFx.locked(s)) return
         // בזמן שיחה: ההודעה מופיעה מעל הסימן הקטן של השיחה, וכשהיא נסגרת הסימן חוזר. רק בצלצול, בחיוג או כשתפריט השיחה פתוח לא מפריעים
         if (kind == "call" || kind == "dial") return
         // תפריט השיחה פתוח (השתק, נתק, רמקול): ההודעה מחליפה אותו, ואחריה חוזר הסימן הקטן של השיחה
