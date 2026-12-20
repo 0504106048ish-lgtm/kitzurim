@@ -190,12 +190,13 @@ internal object QsTheme {
         val minS = (36 * d).toInt()
         // מחוון (למשל פס ההתקדמות של השיר) יכול להיות דק
         val minH = if (slider) (12 * d).toInt() else minS
-        if ((n.isClickable || n.isLongClickable || slider) &&
+        if ((n.isClickable || slider) &&
             r.top > 20 * d &&
             r.width() in minS..p.x &&
             r.height() in minH..(p.y * 0.75f).toInt()
         ) {
-            out.add(shapeOf(n, r, d) to isOn(n))
+            // קבוצה (כרטיס שיש בו כמה כפתורים, למשל הנגן או ריבוע הכפתורים): לא מסמנים אותה, רק את הכפתורים שבתוכה
+            if (slider || clickableInside(n, 0, intArrayOf(0)) < 2) out.add(shapeOf(n, r, d) to isOn(n))
             // גם מה שבתוכו (הכפתורים העגולים בתוך הכרטיס, כפתורי הנגן, העיגול שבתוך Wi-Fi) מקבל אפקט משלו
             for (i in 0 until n.childCount) {
                 val c = n.getChild(i) ?: continue
@@ -211,6 +212,18 @@ internal object QsTheme {
             val c = n.getChild(i) ?: continue
             collect(c, out, names, p, d, count)
         }
+    }
+
+    /** כמה כפתורים יש בתוך הצומת (עוצרים ב-2) */
+    private fun clickableInside(n: AccessibilityNodeInfo, depth: Int, found: IntArray): Int {
+        if (depth > 6 || found[0] >= 2) return found[0]
+        for (i in 0 until n.childCount) {
+            val c = n.getChild(i) ?: continue
+            if (c.isVisibleToUser && (c.isClickable || c.rangeInfo != null)) found[0]++
+            if (found[0] >= 2) break
+            clickableInside(c, depth + 1, found)
+        }
+        return found[0]
     }
 
     /**

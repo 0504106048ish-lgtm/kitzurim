@@ -136,7 +136,7 @@ fun ThemesPage(onChanged: () -> Unit) {
         val colors = listOf(
             0xFF2AD49A, 0xFF4C8DF6, 0xFFB18CFF, 0xFFFF6FAE, 0xFFFF7A59, 0xFFFFB84D, 0xFF38C6E8, 0xFFFFFFFF,
         ).map { it.toInt() }
-        val cur = ThemePrefs.accent(ctx)
+        var cur by remember { mutableIntStateOf(ThemePrefs.accent(ctx)) }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -148,7 +148,7 @@ fun ThemesPage(onChanged: () -> Unit) {
                         .clip(CircleShape)
                         .background(Color(c))
                         .border(if (c == cur) 3.dp else 0.dp, Color.White, CircleShape)
-                        .clickable { ThemePrefs.setInt(ctx, ThemePrefs.ACCENT, c); runCatching { ThemeFx.refresh() }; onChanged() },
+                        .clickable { ThemePrefs.setInt(ctx, ThemePrefs.ACCENT, c); cur = c; runCatching { ThemeFx.refresh() } },
                 )
             }
         }
@@ -211,7 +211,7 @@ fun ThemesPage(onChanged: () -> Unit) {
         Line("כשפותחים את הטלפון", ThemePrefs.bool(ctx, ThemePrefs.ANIM_UNLOCK), demo = "unlock") { flip(ThemePrefs.ANIM_UNLOCK, it) }
         if (ThemePrefs.bool(ctx, ThemePrefs.ANIM_UNLOCK)) {
             Chips(listOf("🌊 גל", "⬆️ סמלים עולים", "⭕ טבעת"), ThemePrefs.int(ctx, ThemePrefs.ANIM_UNLOCK_STYLE, 0)) {
-                ThemePrefs.setInt(ctx, ThemePrefs.ANIM_UNLOCK_STYLE, it); onChanged()
+                ThemePrefs.setInt(ctx, ThemePrefs.ANIM_UNLOCK_STYLE, it)
             }
         }
         Line("👆 סביב חיישן טביעת האצבע", ThemePrefs.bool(ctx, ThemePrefs.ANIM_FINGER), demo = "finger") { flip(ThemePrefs.ANIM_FINGER, it) }
@@ -233,7 +233,7 @@ fun ThemesPage(onChanged: () -> Unit) {
         Title("🖼️ טפט חי")
         Hint("תמונה משלך שזזה כשמטים את הטלפון, או שהצבע שלה משתנה לפי השעה ומזג האוויר.")
         Chips(listOf("📐 זז בהטיה", "🕐 לפי השעה"), Wallpapers.mode(ctx)) {
-            Wallpapers.setMode(ctx, it); onChanged()
+            Wallpapers.setMode(ctx, it)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -254,7 +254,7 @@ fun ThemesPage(onChanged: () -> Unit) {
         Line("אפקט חי לכפתורים", ThemePrefs.bool(ctx, ThemePrefs.QS_THEME), demo = "qs") { flip(ThemePrefs.QS_THEME, it) }
         if (ThemePrefs.bool(ctx, ThemePrefs.QS_THEME)) {
             Chips(QsTheme.styles, ThemePrefs.int(ctx, ThemePrefs.QS_STYLE, 0)) {
-                ThemePrefs.setInt(ctx, ThemePrefs.QS_STYLE, it); runCatching { ThemeFx.refresh() }; onChanged()
+                ThemePrefs.setInt(ctx, ThemePrefs.QS_STYLE, it); runCatching { ThemeFx.refresh() }
             }
             Line("🌈 צבעי קשת (במקום צבע הנושא)", ThemePrefs.bool(ctx, ThemePrefs.QS_RAINBOW)) { flip(ThemePrefs.QS_RAINBOW, it) }
             QsSlider("עוצמה", ThemePrefs.QS_INTENSITY, 0.7f, 0.15f..1f)
@@ -282,8 +282,12 @@ private fun KeyboardSection(onChanged: () -> Unit) {
             else TextButton(onClick = { KitzKeyboard.pick(ctx) }) { Text("לבחור מקלדת") }
         }
         // דוגמה: המקלדת בעיצוב שבחרת, עם אנימציית הפתיחה (נגיעה = שוב)
+        // הבחירה נשמרת כאן, בלי לבנות את כל הדף מחדש (אחרת הרשימות קופצות להתחלה)
+        var cur by remember { mutableIntStateOf(KitzKeyboard.theme(ctx)) }
+        var animIdx by remember { mutableIntStateOf(KitzKeyboard.anim(ctx)) }
         var replay by remember { mutableIntStateOf(0) }
-        KeyboardPreview(KitzKeyboard.current(ctx), KitzKeyboard.anim(ctx), replay) { replay++ }
+        val shown = remember(cur) { KitzKeyboard.current(ctx) }
+        KeyboardPreview(shown, animIdx, replay) { replay++ }
         var tryText by remember { mutableStateOf("") }
         OutlinedTextField(
             value = tryText,
@@ -293,7 +297,6 @@ private fun KeyboardSection(onChanged: () -> Unit) {
             singleLine = true,
         )
         Text("עיצוב", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
-        val cur = KitzKeyboard.theme(ctx)
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -303,7 +306,7 @@ private fun KeyboardSection(onChanged: () -> Unit) {
                     Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .border(if (i == cur) 2.dp else 0.dp, Neon.GreenSoft, RoundedCornerShape(12.dp))
-                        .clickable { KitzKeyboard.setTheme(ctx, i); onChanged() }
+                        .clickable { KitzKeyboard.setTheme(ctx, i); cur = i }
                         .padding(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -321,7 +324,7 @@ private fun KeyboardSection(onChanged: () -> Unit) {
             }
         }
         Text("אנימציה בפתיחה", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
-        Chips(KitzKeyboard.anims, KitzKeyboard.anim(ctx)) { KitzKeyboard.setAnim(ctx, it); onChanged() }
+        Chips(KitzKeyboard.anims, animIdx) { KitzKeyboard.setAnim(ctx, it); animIdx = it }
     }
 }
 
@@ -469,19 +472,21 @@ private fun QsSlider(label: String, key: String, def: Float, range: ClosedFloati
 /** בחירה אחת מכמה (כפתורים קטנים בשורה שגוללת) */
 @Composable
 private fun Chips(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    // הבחירה מסומנת מיד, והרשימה נשארת איפה שגללת
+    var sel by remember { mutableIntStateOf(selected) }
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         labels.forEachIndexed { i, l ->
-            val on = i == selected
+            val on = i == sel
             Text(
                 l,
                 Modifier
                     .clip(RoundedCornerShape(50))
                     .background(if (on) Neon.Green.copy(alpha = 0.22f) else Neon.Tile)
                     .border(1.dp, if (on) Neon.Green else Neon.Line, RoundedCornerShape(50))
-                    .clickable { onPick(i) }
+                    .clickable { sel = i; onPick(i) }
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 color = if (on) Neon.GreenSoft else Neon.Text,
                 fontSize = 13.sp,
