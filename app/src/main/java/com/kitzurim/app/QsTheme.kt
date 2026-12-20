@@ -38,7 +38,8 @@ internal object QsTheme {
     /** האפקטים (בסדר של הבחירה בהגדרות) */
     val styles = listOf("✨ זוהר רך", "🌈 אורות RGB", "🏃 ניאון רץ", "💧 זכוכית", "🔌 מעגל חשמלי", "🌊 גל", "💡 רק הדלוקים")
 
-    private class Tile(val r: RectF, val on: Boolean, val rad: Float, val path: Path, val len: Float)
+    /** path = הצורה המדויקת של הכפתור (למילוי); ring = טבעת קצת מחוץ לו (לקווים ולזוהר), כדי שהאפקט יקיף את הכפתור ולא יכסה אותו */
+    private class Tile(val r: RectF, val on: Boolean, val rad: Float, val path: Path, val ring: Path, val len: Float)
 
     private var view: View? = null
     @Volatile private var tiles: List<Tile> = emptyList()
@@ -144,16 +145,23 @@ internal object QsTheme {
             if (root.packageName?.toString() != SYSUI) continue
             val all = ArrayList<Pair<Rect, Boolean>>()
             val strong = ArrayList<Boolean>()
+            val labels = ArrayList<String>()
             val names = ArrayList<String>()
-            collect(root, all, strong, names, p, d, intArrayOf(0))
+            collect(root, all, strong, labels, names, p, d, intArrayOf(0))
             // רק מה שבאמת כפתור עם רקע משלו: מתג (דלוק/כבוי), מחוון, כפתור נגן, משהו גדול,
             // או אחד מכמה כפתורים באותו גודל (הריבוע של הכפתורים העגולים).
             // סמל קטן בלי רקע (הגדרות, כיבוי, עריכה, הפס הקטן, המפתח שליד "הארגון שלך") לא מסומן
             val big = (60 * d).toInt()
-            val raw = all.filterIndexed { i, (r, _) ->
-                strong[i] || (r.width() >= big && r.height() >= big) ||
-                    all.count { (o, _) -> abs(o.width() - r.width()) < 6 && abs(o.height() - r.height()) < 6 } >= 4
+            val keep = all.mapIndexed { i, (r, _) ->
+                val twins = all.filter { (o, _) -> abs(o.width() - r.width()) < 6 && abs(o.height() - r.height()) < 6 }
+                // חלק מהריבוע: באותה שורה או עמודה יש עוד לפחות 2 באותו גודל
+                val inGrid = twins.size >= 6 && (
+                    twins.count { (o, _) -> abs(o.centerY() - r.centerY()) < 8 } >= 3 ||
+                        twins.count { (o, _) -> abs(o.centerX() - r.centerX()) < 8 } >= 3
+                    )
+                strong[i] || (r.width() >= big && r.height() >= big) || inGrid
             }
+            val raw = all.filterIndexed { i, _ -> keep[i] }
             if (raw.size >= 3) {
                 // בלי כפולים: כפתור פנימי שתופס בדיוק את אותו מקום כמו זה שמסביבו
                 val uniq = ArrayList<Pair<Rect, Boolean>>()
@@ -163,8 +171,11 @@ internal object QsTheme {
                 val now = SystemClock.uptimeMillis()
                 if (now - lastInfo > 10 * 60_000) {
                     lastInfo = now
-                    val big = uniq.count { it.first.height() > 96 * d }
-                    ActivityLog.add(s, "⚡", "הגדרות מהירות: נמצאו ${uniq.size} חלקים (${big} גדולים: נגן, התראות)")
+                    val skipped = labels.filterIndexed { i, _ -> !keep[i] }.filter { it.isNotBlank() }.take(10)
+                    ActivityLog.add(
+                        s, "⚡",
+                        "הגדרות מהירות: מסומנים ${uniq.size} כפתורים" + if (skipped.isEmpty()) "" else ". דילגתי על: " + skipped.joinToString(", "),
+                    )
                 }
                 return uniq
             }
@@ -186,6 +197,7 @@ internal object QsTheme {
         n: AccessibilityNodeInfo,
         out: MutableList<Pair<Rect, Boolean>>,
         strong: MutableList<Boolean>,
+        labels: MutableList<String>,
         names: MutableList<String>,
         p: Point,
         d: Float,
@@ -208,12 +220,18 @@ internal object QsTheme {
             // קבוצה (כרטיס שיש בו כמה כפתורים, למשל הנגן או ריבוע הכפתורים): לא מסמנים אותה, רק את הכפתורים שבתוכה
             if (slider || clickableInside(n, 0, intArrayOf(0)) < 2) {
                 out.add(shapeOf(n, r, d) to isOn(n))
-                strong.add(slider || n.isCheckable || hasState(n) || isMedia(n))
+                // מחוון דק ושוכב (פס ההתקדמות של השיר) לא מעניין; מחוון גבוה (בהירות, עוצמה) כן
+                val thinBar = slider && r.height() < 44 * d && r.width() > r.height() * 3
+                if (thinBar) out.removeAt(out.size - 1)
+                else {
+                    strong.add(slider || n.isCheckable || hasState(n) || isMedia(n))
+                    labels.add((n.contentDescription ?: n.text)?.toString()?.take(14) ?: "")
+                }
             }
             // גם מה שבתוכו (הכפתורים העגולים בתוך הכרטיס, כפתורי הנגן, העיגול שבתוך Wi-Fi) מקבל אפקט משלו
             for (i in 0 until n.childCount) {
                 val c = n.getChild(i) ?: continue
-                collect(c, out, strong, names, p, d, count)
+                collect(c, out, strong, labels, names, p, d, count)
             }
             return
         }
@@ -223,7 +241,7 @@ internal object QsTheme {
         }
         for (i in 0 until n.childCount) {
             val c = n.getChild(i) ?: continue
-            collect(c, out, strong, names, p, d, count)
+            collect(c, out, strong, labels, names, p, d, count)
         }
     }
 
@@ -291,8 +309,11 @@ internal object QsTheme {
         val small = min(w, h)
         val rad = if (small <= 96 * d || abs(w - h) < max(w, h) * 0.15f && small <= 120 * d) small / 2f else min(34 * d, small / 2f)
         val path = Path().apply { addRoundRect(f, rad, rad, Path.Direction.CW) }
-        val len = PathMeasure(path, true).length
-        return Tile(f, on, rad, path, len)
+        val out = 4 * d
+        val rf = RectF(f).apply { inset(-out, -out) }
+        val ring = Path().apply { addRoundRect(rf, rad + out, rad + out, Path.Direction.CW) }
+        val len = PathMeasure(ring, true).length
+        return Tile(f, on, rad, path, ring, len)
     }
 
     private fun isOn(n: AccessibilityNodeInfo): Boolean {
@@ -392,7 +413,7 @@ internal object QsTheme {
             for (k in 0..3) {
                 stroke.strokeWidth = (2f + k * 3f) * d
                 stroke.color = ThemeFx.alpha(col, a(((210 - k * 55) * breath).toInt()))
-                c.drawPath(x.path, stroke)
+                c.drawPath(x.ring, stroke)
             }
         }
 
@@ -406,7 +427,7 @@ internal object QsTheme {
             for (k in 0..2) {
                 stroke.strokeWidth = (2.5f + k * 3.5f) * d
                 stroke.alpha = a(255 - k * 85)
-                c.drawPath(x.path, stroke)
+                c.drawPath(x.ring, stroke)
             }
             stroke.shader = null
             stroke.alpha = 255
@@ -417,8 +438,8 @@ internal object QsTheme {
             val col = colorFor(i, t)
             stroke.strokeWidth = 1.2f * d
             stroke.color = ThemeFx.alpha(col, a(70))
-            c.drawPath(x.path, stroke)
-            val pm = PathMeasure(x.path, true)
+            c.drawPath(x.ring, stroke)
+            val pm = PathMeasure(x.ring, true)
             val head = ((t * 0.45f * sp + i * 0.13f) % 1f) * x.len
             val tail = x.len * 0.28f
             for (k in 0..3) {
@@ -467,7 +488,7 @@ internal object QsTheme {
                 x.r.left, x.r.top, x.r.left, x.r.bottom,
                 ThemeFx.alpha(Color.WHITE, a(230)), ThemeFx.alpha(Color.WHITE, a(40)), Shader.TileMode.CLAMP,
             )
-            c.drawPath(x.path, stroke)
+            c.drawPath(x.ring, stroke)
             stroke.shader = null
         }
 
@@ -477,7 +498,7 @@ internal object QsTheme {
                 val col = colorFor(i, t)
                 stroke.strokeWidth = 1.6f * d
                 stroke.color = ThemeFx.alpha(col, a(170))
-                c.drawPath(x.path, stroke)
+                c.drawPath(x.ring, stroke)
                 // השכן הקרוב מימין ומלמטה
                 val right = list.filter { it !== x && it.r.left >= x.r.right - 2 && abs(it.r.centerY() - x.r.centerY()) < x.r.height() }
                     .minByOrNull { it.r.left - x.r.right }
@@ -532,7 +553,7 @@ internal object QsTheme {
             c.restore()
             stroke.strokeWidth = 1.3f * d
             stroke.color = ThemeFx.alpha(col, a(160))
-            c.drawPath(x.path, stroke)
+            c.drawPath(x.ring, stroke)
         }
 
         /** רק הכפתורים הדלוקים זוהרים, הכבויים במסגרת עמומה */
@@ -544,13 +565,13 @@ internal object QsTheme {
                     stroke.strokeWidth = (1.5f + k * 2.5f) * d
                     stroke.color = ThemeFx.alpha(accent, a(220 - k * 70))
                     tmp.set(x.r)
-                    tmp.inset(-k * 1.5f * d, -k * 1.5f * d)
-                    c.drawRoundRect(tmp, x.rad + k * d, x.rad + k * d, stroke)
+                    tmp.inset(-(4 + k * 1.5f) * d, -(4 + k * 1.5f) * d)
+                    c.drawRoundRect(tmp, x.rad + (4 + k) * d, x.rad + (4 + k) * d, stroke)
                 }
             } else {
                 stroke.strokeWidth = 1 * d
                 stroke.color = ThemeFx.alpha(Color.WHITE, (50 * fade).toInt())
-                c.drawPath(x.path, stroke)
+                c.drawPath(x.ring, stroke)
             }
         }
 
