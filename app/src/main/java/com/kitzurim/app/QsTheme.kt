@@ -220,8 +220,14 @@ internal object QsTheme {
         ) {
             // קבוצה (כרטיס שיש בו כמה כפתורים, למשל הנגן או ריבוע הכפתורים): לא מסמנים אותה, רק את הכפתורים שבתוכה
             val group = !slider && clickableInside(n, 0, intArrayOf(0)) >= 2
-            // הנגן: בלי מסגרת סביב הכרטיס, אבל הכפתורים העגולים שבתוכו (הקודם, הפעלה, הבא) מסומנים
-            val player = inPlayer || (group && hasMedia(n, 0))
+            // הנגן: מסגרת סביב כל הכרטיס, וגם הכפתורים העגולים שבתוכו (הקודם, הפעלה, הבא) מסומנים
+            val newPlayer = !inPlayer && group && hasMedia(n, 0)
+            val player = inPlayer || newPlayer
+            if (newPlayer) {
+                out.add(Rect(r) to false)
+                strong.add(true)
+                labels.add("נגן")
+            }
             if (!group) {
                 out.add(shapeOf(n, r, d) to isOn(n))
                 // מחוון דק ושוכב (פס ההתקדמות של השיר) לא מעניין; מחוון גבוה (בהירות, עוצמה) כן
