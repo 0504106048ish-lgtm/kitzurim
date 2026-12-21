@@ -3078,9 +3078,9 @@ object LivePill {
         val ring = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             orientation = GradientDrawable.Orientation.TOP_BOTTOM
-            colors = if (main) intArrayOf(Color.argb(80, 255, 255, 255), Color.argb(34, 255, 255, 255))
-            else intArrayOf(Color.argb(46, 255, 255, 255), Color.argb(16, 255, 255, 255))
-            setStroke((1 * d).toInt().coerceAtLeast(1), Color.argb(if (main) 140 else 100, 255, 255, 255))
+            // שקוף לגמרי: רק נצנוץ דק למעלה ומסגרת דקה, הרקע של הזכוכית נראה דרכו
+            colors = intArrayOf(Color.argb(if (main) 26 else 18, 255, 255, 255), Color.TRANSPARENT)
+            setStroke((1 * d).toInt().coerceAtLeast(1), Color.argb(if (main) 120 else 90, 255, 255, 255))
         }
         val sym = ctx.getDrawable(icon)!!.mutate().apply { setTint(Color.WHITE) }
         val inset = ((if (main) 11 else 10) * d).toInt()
