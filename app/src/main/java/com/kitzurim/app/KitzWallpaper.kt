@@ -58,6 +58,54 @@ class KitzWallpaper : WallpaperService() {
             strokeCap = Paint.Cap.ROUND
         }
         private val drops = Array(70) { FloatArray(4) }
+
+        // בועות הזכוכית של הווידג'טים: מקום, דף, והפיקסלים של הטפט
+        private var bubbles: List<Triple<android.graphics.Rect, Float, Int>> = emptyList()
+        private var px: IntArray? = null
+        private var pxFor: Bitmap? = null
+        private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val prefsL = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> handler.post { loadBubbles(); draw() } }
+
+        /** אילו ווידג'טי זכוכית יש במסך הבית, ואיפה */
+        private fun loadBubbles() {
+            val c: Context = this@KitzWallpaper
+            if (!GlassBubble.on(c)) { bubbles = emptyList(); return }
+            val mgr = android.appwidget.AppWidgetManager.getInstance(c)
+            val alive = listOf(GlassClockWidget::class.java, GlassBatteryWidget::class.java, GlassMusicWidget::class.java).flatMap { cls ->
+                runCatching { mgr.getAppWidgetIds(android.content.ComponentName(c, cls)).toList() }.getOrDefault(emptyList())
+            }.toSet()
+            bubbles = GlassBubble.all(c).filter { it.key in alive }.map { (id, r) -> Triple(r, GlassBubble.page(c, id), id) }
+        }
+
+        /** הבועות על הטפט: כל אחת מגדילה את מה שמתחתיה בשוליים, וזזה עם הדף כמו הווידג'ט */
+        private fun drawBubbles(c: Canvas, b: Bitmap, left: Float, top: Float, scale: Float) {
+            if (bubbles.isEmpty()) return
+            val src = px?.takeIf { pxFor === b } ?: IntArray(b.width * b.height).also {
+                b.getPixels(it, 0, b.width, 0, 0, b.width, b.height); px = it; pxFor = b
+            }
+            val d = resources.displayMetrics.density
+            val off = GlassBubble.curOff; val step = GlassBubble.curStep
+            for ((r, page, _) in bubbles) {
+                // הווידג'ט נמצא בדף אחר: זז הצידה ביחד עם הדפים
+                val dx = if (off >= 0f && page >= 0f && step > 0f) -(off - page) / step * w else 0f
+                val x = r.left + dx
+                if (x > w || x + r.width() < 0) continue
+                val rad = minOf(28f * d, minOf(r.width(), r.height()) / 2f)
+                val q = minOf(0.5f, 420f / maxOf(r.width(), r.height()))
+                val lens = runCatching {
+                    GlassBubble.lens(src, b.width, b.height, scale, -left, -top, x, r.top.toFloat(), r.width().toFloat(), r.height().toFloat(), q, rad, d)
+                }.getOrNull() ?: continue
+                c.drawBitmap(lens, null, RectF(x, r.top.toFloat(), x + r.width(), r.bottom.toFloat()), bubblePaint)
+                lens.recycle()
+            }
+        }
+
+        override fun onOffsetsChanged(xOffset: Float, yOffset: Float, xStep: Float, yStep: Float, xPixels: Int, yPixels: Int) {
+            super.onOffsetsChanged(xOffset, yOffset, xStep, yStep, xPixels, yPixels)
+            GlassBubble.curOff = xOffset
+            GlassBubble.curStep = xStep
+            if (bubbles.isNotEmpty() && visible) draw()
+        }
         private var dropsReady = false
 
         private val frame = object : Runnable {
@@ -72,12 +120,18 @@ class KitzWallpaper : WallpaperService() {
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
             setTouchEventsEnabled(false)
+            if (!isPreview) {
+                GlassBubble.listen(this@KitzWallpaper, prefsL)
+                // הווידג'טים נהיים שקופים: מעכשיו הטפט מצייר את הבועות
+                GlassWidgets.refreshAll(applicationContext)
+            }
         }
 
         override fun onVisibilityChanged(v: Boolean) {
             visible = v
             if (v) {
                 reload()
+                loadBubbles()
                 if (mode == Wallpapers.MODE_TILT) startSensor() else stopSensor()
                 handler.removeCallbacks(frame)
                 handler.post(frame)
@@ -103,6 +157,11 @@ class KitzWallpaper : WallpaperService() {
         }
 
         override fun onDestroy() {
+            if (!isPreview) {
+                GlassBubble.unlisten(this@KitzWallpaper, prefsL)
+                handler.postDelayed({ GlassWidgets.refreshAll(applicationContext) }, 1500)
+            }
+            px = null; pxFor = null
             stopSensor()
             handler.removeCallbacks(frame)
             bmp?.recycle()
@@ -200,6 +259,7 @@ class KitzWallpaper : WallpaperService() {
                 }
                 c.drawColor(Color.BLACK)
                 c.drawBitmap(b, null, RectF(left, top, left + dw, top + dh), paint)
+                drawBubbles(c, b, left, top, scale)
             }
 
             if (mode == Wallpapers.MODE_TIME) {

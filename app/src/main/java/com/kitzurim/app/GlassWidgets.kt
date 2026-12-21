@@ -50,7 +50,12 @@ object GlassWidgets {
     /** הזכוכית של ווידג׳ט אחד: הטפט עם הבועה (אם דלוק וידוע איפה הווידג׳ט), אחרת זכוכית רגילה */
     fun glass(c: Context, v: RemoteViews, id: Int, glassId: Int, hintId: Int, radiusDp: Float = 28f) {
         val b = runCatching { GlassBubble.render(c, id, radiusDp) }.getOrNull()
-        if (b != null) v.setImageViewBitmap(glassId, b) else v.setImageViewResource(glassId, R.drawable.widget_glass)
+        val live = GlassBubble.on(c) && GlassBubble.liveWall(c)
+        when {
+            live -> v.setImageViewResource(glassId, android.R.color.transparent)
+            b != null -> v.setImageViewBitmap(glassId, b)
+            else -> v.setImageViewResource(glassId, R.drawable.widget_glass)
+        }
         // הבועה דלוקה אבל עוד לא ידוע איפה הווידג׳ט: מבקשים נגיעה אחת
         val need = GlassBubble.on(c) && GlassBubble.pos(c, id) == null
         v.setViewVisibility(hintId, if (need) android.view.View.VISIBLE else android.view.View.GONE)

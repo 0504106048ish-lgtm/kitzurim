@@ -33,6 +33,26 @@ object GlassBubble {
 
     fun on(c: Context) = ThemePrefs.bool(c, ThemePrefs.GLASS_BUBBLE)
 
+    /** הטפט החי של קיצורים פעיל: הוא מצייר את הבועות (זזות עם הדף), והווידג'טים עצמם שקופים */
+    fun liveWall(c: Context) = runCatching {
+        android.app.WallpaperManager.getInstance(c).wallpaperInfo?.packageName == c.packageName
+    }.getOrDefault(false)
+
+    /** הדף של המשגר עכשיו, מהטפט החי (0..1), והקפיצה בין דף לדף. -1 = לא ידוע */
+    @Volatile var curOff = -1f
+    @Volatile var curStep = 0f
+
+    /** באיזה דף היה הווידג'ט כשנגעו בו */
+    fun page(c: Context, id: Int): Float = sp(c).getFloat("o$id", -1f)
+
+    /** כל המקומות שנשמרו: מספר ווידג'ט -> מקום */
+    fun all(c: Context): Map<Int, Rect> = sp(c).all.mapNotNull { (k, v) ->
+        if (!k.startsWith("p")) null else k.drop(1).toIntOrNull()?.let { id -> (v as? String)?.let { Rect.unflattenFromString(it) }?.let { id to it } }
+    }.toMap()
+
+    fun listen(c: Context, l: android.content.SharedPreferences.OnSharedPreferenceChangeListener) = sp(c).registerOnSharedPreferenceChangeListener(l)
+    fun unlisten(c: Context, l: android.content.SharedPreferences.OnSharedPreferenceChangeListener) = sp(c).unregisterOnSharedPreferenceChangeListener(l)
+
     // ---------- הטפט ----------
 
     private fun pickedFile(c: Context) = File(c.filesDir, "glass_wall.jpg")
@@ -78,9 +98,9 @@ object GlassBubble {
 
     fun pos(c: Context, id: Int): Rect? = sp(c).getString("p$id", null)?.let { Rect.unflattenFromString(it) }
 
-    fun savePos(c: Context, id: Int, r: Rect) = sp(c).edit().putString("p$id", r.flattenToString()).apply()
+    fun savePos(c: Context, id: Int, r: Rect) = sp(c).edit().putString("p$id", r.flattenToString()).putFloat("o$id", curOff).apply()
 
-    fun forget(c: Context, id: Int) = sp(c).edit().remove("p$id").apply()
+    fun forget(c: Context, id: Int) = sp(c).edit().remove("p$id").remove("o$id").apply()
 
     /** נגיעה בווידג'ט: עוברים דרך מסך שקוף קטן שרושם איפה הווידג'ט, ואז פותחים את מה שצריך */
     fun tapIntent(c: Context, id: Int, cls: Class<*>, target: Intent?): android.app.PendingIntent {
@@ -101,6 +121,7 @@ object GlassBubble {
     /** התמונה של הזכוכית לווידג'ט אחד, או null (כבוי, אין טפט, או עוד לא ידוע איפה הווידג'ט) */
     fun render(c: Context, id: Int, radiusDp: Float = 28f): Bitmap? {
         if (!on(c)) return null
+        if (liveWall(c)) return null
         val r = pos(c, id) ?: return null
         if (r.width() < 10 || r.height() < 10) return null
         val wall = wallpaper(c) ?: return null
@@ -122,12 +143,24 @@ object GlassBubble {
             wall.getPixels(it, 0, ww, 0, 0, ww, wh)
             pixels = wall to it
         }
-        val out = IntArray(w * h)
         val d = c.resources.displayMetrics.density
         val rad = min(radiusDp * d, min(r.width(), r.height()) / 2f)
-        val band = min(r.width(), r.height()) * 0.28f
+        val bmp = lens(src, ww, wh, sc, ox, oy, r.left.toFloat(), r.top.toFloat(), r.width().toFloat(), r.height().toFloat(), q, rad, d)
+        done[id] = key to bmp
+        return bmp
+    }
+
+    /**
+     * העדשה: החלק של הטפט מתחת למלבן (bx,by,bw,bh במסך), כשבשוליים הוא נמשך פנימה, כלומר מוגדל ומתעקם כמו בטיפת זכוכית.
+     * src = הפיקסלים של הטפט (ww x wh). נקודה במסך x נמצאת בטפט ב-(x + ox) / sc. q = כמה פיקסלים לכל פיקסל במסך
+     */
+    fun lens(src: IntArray, ww: Int, wh: Int, sc: Float, ox: Float, oy: Float, bx: Float, by: Float, bw: Float, bh: Float, q: Float, rad: Float, d: Float): Bitmap {
+        val w = (bw * q).toInt().coerceAtLeast(2)
+        val h = (bh * q).toInt().coerceAtLeast(2)
+        val out = IntArray(w * h)
+        val r = RectF(bx, by, bx + bw, by + bh)
+        val band = min(r.width(), r.height()) * 0.3f
         val k = 0.79f
-        val bx = r.left.toFloat(); val by = r.top.toFloat(); val bw = r.width().toFloat(); val bh = r.height().toFloat()
         val cx = bx + bw / 2f; val cy = by + bh / 2f
         val hx = bw / 2f - rad; val hy = bh / 2f - rad
         for (y in 0 until h) for (x in 0 until w) {
@@ -164,7 +197,6 @@ object GlassBubble {
         val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.3f * d * q; color = 0x8CFFFFFF.toInt() }
         val inset = pen.strokeWidth / 2f
         cv.drawRoundRect(RectF(inset, inset, w - inset, h - inset), rad * q, rad * q, pen)
-        done[id] = key to bmp
         return bmp
     }
 }
@@ -176,7 +208,7 @@ class GlassTapActivity : Activity() {
         val id = intent.getIntExtra("id", -1)
         val b = intent.sourceBounds
         val first = id >= 0 && GlassBubble.pos(this, id) == null
-        if (id >= 0 && b != null && b.width() > 0 && GlassBubble.pos(this, id) != b) {
+        if (id >= 0 && b != null && b.width() > 0 && (GlassBubble.pos(this, id) != b || GlassBubble.page(this, id) != GlassBubble.curOff)) {
             GlassBubble.savePos(this, id, b)
             GlassWidgets.refreshAll(applicationContext)
         }
