@@ -657,6 +657,8 @@ object NotchOverlay {
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            // ציור במעבד הגרפי: חלון של שירות בלי הדגל הזה מצויר לאט, והנגן (ושאר הגלולות) נתקע בפתיחה ובסגירה
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
             (if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
         PixelFormat.TRANSLUCENT,
     ).apply {
