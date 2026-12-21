@@ -18,19 +18,29 @@ class Smooth(private val follow: Boolean) {
     private var rate = 0f
     private var lastStep = 0L
 
+    /** הקצב האמיתי של השיר (חלק לשנייה, מהאורך שלו): הקו זז במהירות הנכונה מהרגע הראשון, בלי לנחש */
+    private var hint = 0f
+    fun rateHint(r: Float) {
+        if (!follow) return
+        hint = if (r > 0f && r < 1f) r else 0f
+        if (hint > 0f) rate = hint
+    }
+
     fun set(v: Float) {
         val now = SystemClock.uptimeMillis()
         val value = v.coerceIn(0f, 1f)
         if (shown < 0f) {
             // מופיע מחדש: מחליק מהמקום האחרון שראו (ווליום), ולא מופיע ישר בערך החדש
             shown = if (!follow && last >= 0f) last else value
-            target = value; at = now; rate = 0f; lastStep = now
+            target = value; at = now; rate = if (follow) hint else 0f; lastStep = now
             last = -1f
             return
         }
         // אותו ערך שוב (הטבעת מתעדכנת גם בגלל דברים אחרים): לא נוגעים, אחרת הקצב מתאפס והקו נעצר
         if (value == target) return
-        if (follow) {
+        if (follow && hint > 0f) {
+            rate = hint
+        } else if (follow) {
             val dt = (now - at) / 1000f
             val d = value - target
             if (dt in 0.3f..5f && d > 0f && d < 0.05f) {
@@ -69,14 +79,14 @@ class Smooth(private val follow: Boolean) {
         val ahead = rate * (min(now - at, 2000L) / 1000f)
         val goal = (target + ahead).coerceIn(0f, 1f)
         val gap = goal - shown
-        if (follow && rate > 0f && abs(gap) < 0.05f && now - at < 2000L) {
+        if (follow && rate > 0f && abs(gap) < 0.05f && now - at < 2500L) {
             // שיר מתנגן: מהירות קבועה, ומתקנים בעדינות (עד חצי מהירות לכאן או לכאן). אף פעם לא אחורה ולא עוצר
             val fix = (gap / (rate * 1.5f)).coerceIn(-0.5f, 0.5f)
             shown = (shown + rate * (1f + fix) * frame).coerceIn(0f, 1f)
             return 16L
         }
         // ווליום, שיר חדש או דילוג: מחליק לערך החדש
-        shown += gap * min(1f, frame / 0.15f)
+        shown += gap * min(1f, frame / 0.18f)
         return if (abs(gap) > 0.001f) 16L else null
     }
 }

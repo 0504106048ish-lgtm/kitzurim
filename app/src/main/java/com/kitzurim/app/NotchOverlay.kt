@@ -581,6 +581,8 @@ object NotchOverlay {
         }
     }
 
+    private var musicRate = 0f
+
     /** מה מתנגן עכשיו: שם השיר, וכמה ממנו עבר (0 עד 1) */
     private fun nowPlaying(s: Context): Pair<String, Float?>? = try {
         val msm = s.getSystemService(MediaSessionManager::class.java)
@@ -598,6 +600,7 @@ object NotchOverlay {
             } else {
                 val pos = st.position + ((SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()
                 // שידור חי: המיקום עובר את "האורך" (או שאין מיקום בכלל). אין התקדמות אמיתית, אז לא מראים
+                musicRate = st.playbackSpeed.coerceIn(0.1f, 4f) * 1000f / duration
                 if (st.position < 0 || pos > duration + 3000) null else (pos.toFloat() / duration).coerceIn(0f, 1f)
             }
             // סרטון (למשל בוואטסאפ) בלי שם: זה לא שיר, לא מראים כלום
@@ -626,6 +629,7 @@ object NotchOverlay {
                 // בזמן שיחה הזמן מופיע בגלולה; הטבעת לא מתמלאת (רק מהבהבת כשמצלצלים)
                 callSeconds = null,
                 download = if (NotchPrefs.pillDownloads(s)) downloads.values.maxOrNull() else null,
+                musicRate = if (music != null) musicRate else 0f,
             )
         )
     }
@@ -944,6 +948,8 @@ data class RingState(
     val callSeconds: Int?,
     /** הורדה: כמה כבר ירד (0 עד 1) */
     val download: Float? = null,
+    /** כמה מהשיר עובר בכל שנייה (מהאורך שלו): הטבעת זזה ברצף במהירות הנכונה */
+    val musicRate: Float = 0f,
 )
 
 /**
@@ -1011,14 +1017,16 @@ class RingView(
     /** אחרי כל ציור: אם משהו עוד בתנועה, מציירים שוב בעוד רגע */
     private fun keepGliding() {
         val next = listOfNotNull(volS.step(), musicS.step(), dlS.step(), batS.step()).minOrNull() ?: return
+        if (next <= 16L) { postInvalidateOnAnimation(); return }
         if (glideQueued) return
         glideQueued = true
-        if (next <= 16L) postOnAnimation(glide) else postDelayed(glide, next)
+        postDelayed(glide, next)
     }
 
     fun update(state: RingState) {
         // מעבר בין השיר לווליום (ובחזרה): הטבעת מחליקה מהמקום שבו היא עכשיו, לא קופצת
         if (state.volume != null && st.volume == null) volS.glideFrom(if (st.music != null) musicS.shown else -1f)
+        musicS.rateHint(state.musicRate)
         state.music?.let { musicS.set(it) } ?: musicS.clear()
         if (state.volume == null && st.volume != null && state.music != null) musicS.glideFrom(volS.shown)
         state.volume?.let { volS.set(it) } ?: volS.clear()
