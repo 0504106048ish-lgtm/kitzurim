@@ -89,7 +89,18 @@ fun ThemesPage(onChanged: () -> Unit) {
         pickFor = null
         if (uri == null || target == null) return@rememberLauncherForActivityResult
         val main = Handler(Looper.getMainLooper())
-        if (target == "wp") {
+        if (target == "glasswall") {
+            busy = "מכין את הזכוכית…"
+            thread {
+                val ok = runCatching { GlassBubble.setPicked(ctx, uri) }.getOrDefault(false)
+                main.post {
+                    busy = null
+                    Actions.toast(ctx, if (ok) "✓ הזכוכית תראה את התמונה הזו" else "לא הצלחתי לפתוח את התמונה")
+                    if (ok) GlassWidgets.refreshAll(ctx)
+                    onChanged()
+                }
+            }
+        } else if (target == "wp") {
             busy = "מכין את הטפט…"
             thread {
                 val ok = runCatching { Wallpapers.setImage(ctx, uri) }.getOrDefault(false)
@@ -173,6 +184,20 @@ fun ThemesPage(onChanged: () -> Unit) {
             }) { Text("להוסיף") }
         }
         Text("💧 זכוכית נוזלית", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+        Line("🫧 בועה שמגדילה בצדדים (הטפט מאחורי הווידג׳ט)", GlassBubble.on(ctx)) {
+            ThemePrefs.setBool(ctx, ThemePrefs.GLASS_BUBBLE, it)
+            GlassWidgets.refreshAll(ctx)
+            onChanged()
+        }
+        if (GlassBubble.on(ctx)) {
+            Hint(
+                (if (GlassBubble.hasPicked(ctx)) "הזכוכית מראה את התמונה שבחרת. "
+                else if (GlassBubble.canSeeWallpaper(ctx)) "הזכוכית מראה את הטפט של הטלפון. "
+                else "אנדרואיד לא נותן לקרוא את הטפט: צריך לבחור את אותה תמונה שבטפט. ") +
+                    "אחרי שמוסיפים ווידג׳ט: נגיעה אחת בו, והזכוכית מסתדרת לפי המקום שלו (גם אחרי שמזיזים אותו)."
+            )
+            TextButton(onClick = { pickImage("glasswall") }) { Text("🖼️ לבחור את תמונת הטפט") }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("🕐 שעון חי עם שניות ותאריך", Modifier.weight(1f))
             TextButton(onClick = {

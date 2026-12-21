@@ -100,6 +100,14 @@
         </activity>
 
         <!-- "תמיד מופעל" של קיצורים: מסך שחור לרגע מעל מסך הנעילה, עם הגלולה של ההודעה -->
+        <!-- נגיעה בווידג׳ט זכוכית: רושם איפה הוא על המסך (בשביל הבועה) ופותח את מה שצריך -->
+        <activity
+            android:name=".GlassTapActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Kitzurim.Translucent" />
         <activity
             android:name=".AodActivity"
             android:exported="false"

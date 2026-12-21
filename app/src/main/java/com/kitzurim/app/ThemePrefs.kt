@@ -27,6 +27,8 @@ object ThemePrefs {
     const val GLASS_PRIVATE = "glass_private"
     /** בכרטיס: קצוות מסך זוהרים כשמגיעה הודעה */
     const val GLASS_EDGE = "glass_edge"
+    /** ווידג׳טי הזכוכית: הטפט שמאחוריהם עם בועה שמגדילה בצדדים */
+    const val GLASS_BUBBLE = "glass_bubble"
     /** פס חי במסך הנעילה */
     const val LOCK_BAR = "lock_bar"
     /** אנימציה כשפותחים את הטלפון */

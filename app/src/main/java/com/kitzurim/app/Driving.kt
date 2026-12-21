@@ -136,6 +136,16 @@ class ReplyListener : NotificationListenerService() {
             n.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false) ||
             n.category == Notification.CATEGORY_PROGRESS
         if (sbn.packageName in downloadApps || progress || sbn.key in downloadNames) {
+            // פס התקדמות שהוא לא הורדה (מחיקה, העברה, העתקה, גיבוי, העלאה): לא מראים "הורד ✓". רק כשכתוב שזו הורדה
+            if (sbn.packageName !in downloadApps && sbn.key !in downloadNames) {
+                val words = listOfNotNull(
+                    n.extras.getCharSequence(Notification.EXTRA_TITLE), n.extras.getCharSequence(Notification.EXTRA_TEXT),
+                    n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT), n.channelId, n.tickerText,
+                ).joinToString(" ").lowercase()
+                val notDl = listOf("מוחק", "מחיקה", "נמחק", "delet", "מעביר", "העברה", "move", "מעתיק", "העתקה", "copy", "גיבוי", "backup", "העלא", "מעלה", "upload", "sync", "סנכרון", "דחיס", "compress", "שולח", "sending")
+                val dl = listOf("הורד", "מוריד", "download")
+                if (notDl.any { it in words } || dl.none { it in words }) return
+            }
             val max = n.extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
             val prog = n.extras.getInt(Notification.EXTRA_PROGRESS, 0)
             val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""

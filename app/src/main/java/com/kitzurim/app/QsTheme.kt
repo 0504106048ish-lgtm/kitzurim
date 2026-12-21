@@ -46,6 +46,8 @@ internal object QsTheme {
     }
 
     private var view: View? = null
+    /** כל חלון אפקט שנפתח, עם מי שפתח אותו: נסגרים כולם יחד, כך שלא נשאר חלון ישן (למשל עם סגנון קודם) מתחת לחדש */
+    private val opened = mutableListOf<Pair<android.view.WindowManager, View>>()
     @Volatile private var tiles: List<Tile> = emptyList()
     /** מה שנמצא בבדיקה הקודמת: מציירים רק כשהמיקום לא זז בין שתי בדיקות (הפאנל סיים לרדת) */
     private var candidate: List<Rect> = emptyList()
@@ -103,7 +105,9 @@ internal object QsTheme {
     }
 
     fun hide() {
-        view?.let { v -> runCatching { ThemeFx.wm?.removeView(v) } }
+        view?.let { v -> if (opened.none { it.second === v }) runCatching { ThemeFx.wm?.removeView(v) } }
+        opened.forEach { (w, v) -> runCatching { w.removeViewImmediate(v) } }
+        opened.clear()
         view = null
         tiles = emptyList()
         candidate = emptyList()
@@ -375,7 +379,11 @@ internal object QsTheme {
         )
         // ציור במעבד הגרפי: בלי זה חלון של שירות מצויר לאט, והאנימציה נתקעת
         val lp = ThemeFx.fullParams(s).apply { flags = flags or android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED }
+        // לפני שפותחים: סוגרים כל חלון קודם (אחרת אפשר לראות שני סגנונות יחד, למשל גל וגם נקודה שרצה)
+        opened.forEach { (w, old) -> runCatching { w.removeViewImmediate(old) } }
+        opened.clear()
         if (runCatching { wm.addView(v, lp) }.isFailure) return null
+        opened += wm to v
         view = v
         return v
     }

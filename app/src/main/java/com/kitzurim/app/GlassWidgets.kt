@@ -41,12 +41,28 @@ object GlassWidgets {
         AppWidgetManager.getInstance(c).getAppWidgetIds(ComponentName(c, cls)).isNotEmpty()
     }.getOrDefault(false)
 
-    fun update(c: Context, cls: Class<*>, views: (Context) -> RemoteViews) {
+    fun update(c: Context, cls: Class<*>, views: (Context, Int) -> RemoteViews) {
         val mgr = AppWidgetManager.getInstance(c) ?: return
         val ids = runCatching { mgr.getAppWidgetIds(ComponentName(c, cls)) }.getOrNull() ?: return
-        if (ids.isEmpty()) return
-        val v = runCatching { views(c) }.getOrNull() ?: return
-        ids.forEach { runCatching { mgr.updateAppWidget(it, v) } }
+        ids.forEach { id -> runCatching { mgr.updateAppWidget(id, views(c, id)) } }
+    }
+
+    /** הזכוכית של ווידג׳ט אחד: הטפט עם הבועה (אם דלוק וידוע איפה הווידג׳ט), אחרת זכוכית רגילה */
+    fun glass(c: Context, v: RemoteViews, id: Int, glassId: Int, hintId: Int, radiusDp: Float = 28f) {
+        val b = runCatching { GlassBubble.render(c, id, radiusDp) }.getOrNull()
+        if (b != null) v.setImageViewBitmap(glassId, b) else v.setImageViewResource(glassId, R.drawable.widget_glass)
+        // הבועה דלוקה אבל עוד לא ידוע איפה הווידג׳ט: מבקשים נגיעה אחת
+        val need = GlassBubble.on(c) && GlassBubble.pos(c, id) == null
+        v.setViewVisibility(hintId, if (need) android.view.View.VISIBLE else android.view.View.GONE)
+    }
+
+    /** מציירים מחדש את כל ווידג׳טי הזכוכית (הבועה הודלקה, נבחר טפט, או ווידג׳ט נמצא) */
+    fun refreshAll(c: Context) {
+        Thread {
+            update(c, GlassClockWidget::class.java) { x, id -> GlassClockWidget.views(x, id) }
+            update(c, GlassBatteryWidget::class.java) { x, id -> GlassBatteryWidget.views(x, id, Battery.read(x, null)) }
+            update(c, GlassMusicWidget::class.java) { x, id -> GlassMusicWidget.views(x, id, current(x)) }
+        }.start()
     }
 
     /** השירות עלה: מאזינים לסוללה ולמוזיקה */
@@ -60,7 +76,7 @@ object GlassWidgets {
                 val key = "${info.percent}/${info.charging}/${info.full}"
                 if (key == lastBattery) return
                 lastBattery = key
-                update(x, GlassBatteryWidget::class.java) { GlassBatteryWidget.views(it, info) }
+                update(x, GlassBatteryWidget::class.java) { y, id -> GlassBatteryWidget.views(y, id, info) }
             }
         }
         battery = b
@@ -97,7 +113,7 @@ object GlassWidgets {
     private fun music() {
         val c = ctx ?: return
         if (!has(c, GlassMusicWidget::class.java)) return
-        update(c, GlassMusicWidget::class.java) { GlassMusicWidget.views(it, controller) }
+        update(c, GlassMusicWidget::class.java) { y, id -> GlassMusicWidget.views(y, id, controller) }
     }
 
     /** הנגן הפעיל עכשיו (גם כשהשירות לא מחובר כרגע) */
@@ -112,18 +128,15 @@ object GlassWidgets {
 /** שעון זכוכית: השעה והשניות זזות לבד (שעון חי של אנדרואיד), נגיעה פותחת את השעון */
 class GlassClockWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
-        val v = views(ctx)
-        ids.forEach { mgr.updateAppWidget(it, v) }
+        ids.forEach { mgr.updateAppWidget(it, views(ctx, it)) }
     }
 
     companion object {
-        fun views(ctx: Context): RemoteViews {
+        fun views(ctx: Context, id: Int): RemoteViews {
             val v = RemoteViews(ctx.packageName, R.layout.widget_glass_clock)
-            val open = Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            v.setOnClickPendingIntent(
-                R.id.gc_root,
-                PendingIntent.getActivity(ctx, 410, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
-            )
+            GlassWidgets.glass(ctx, v, id, R.id.gc_glass, R.id.gc_hint)
+            val open = Intent(AlarmClock.ACTION_SHOW_ALARMS)
+            v.setOnClickPendingIntent(R.id.gc_root, GlassBubble.tapIntent(ctx, id, GlassClockWidget::class.java, open))
             return v
         }
     }
@@ -132,13 +145,14 @@ class GlassClockWidget : AppWidgetProvider() {
 /** סוללה זכוכית: אחוזים, פס והאם בטעינה */
 class GlassBatteryWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
-        val v = views(ctx, Battery.read(ctx, null))
-        ids.forEach { mgr.updateAppWidget(it, v) }
+        val b = Battery.read(ctx, null)
+        ids.forEach { mgr.updateAppWidget(it, views(ctx, it, b)) }
     }
 
     companion object {
-        fun views(ctx: Context, b: BatteryInfo): RemoteViews {
+        fun views(ctx: Context, id: Int, b: BatteryInfo): RemoteViews {
             val v = RemoteViews(ctx.packageName, R.layout.widget_glass_battery)
+            GlassWidgets.glass(ctx, v, id, R.id.gb_glass, R.id.gb_hint)
             v.setTextViewText(R.id.gb_pct, "${b.percent}%")
             v.setProgressBar(R.id.gb_bar, 100, b.percent, false)
             v.setTextViewText(R.id.gb_icon, if (b.charging) "⚡" else if (b.percent <= 15) "🪫" else "🔋")
@@ -149,11 +163,8 @@ class GlassBatteryWidget : AppWidgetProvider() {
                 else -> "לא בטעינה"
             }
             v.setTextViewText(R.id.gb_state, state)
-            val open = Intent(Intent.ACTION_POWER_USAGE_SUMMARY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            v.setOnClickPendingIntent(
-                R.id.gb_root,
-                PendingIntent.getActivity(ctx, 420, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
-            )
+            val open = Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
+            v.setOnClickPendingIntent(R.id.gb_root, GlassBubble.tapIntent(ctx, id, GlassBatteryWidget::class.java, open))
             return v
         }
     }
@@ -162,8 +173,8 @@ class GlassBatteryWidget : AppWidgetProvider() {
 /** נגן זכוכית: תמונת השיר, השם והזמר, וכפתורים קודם / נגן / הבא */
 class GlassMusicWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
-        val v = views(ctx, GlassWidgets.current(ctx))
-        ids.forEach { mgr.updateAppWidget(it, v) }
+        val c = GlassWidgets.current(ctx)
+        ids.forEach { mgr.updateAppWidget(it, views(ctx, it, c)) }
     }
 
     override fun onReceive(ctx: Context, intent: Intent) {
@@ -176,7 +187,7 @@ class GlassMusicWidget : AppWidgetProvider() {
             ACT_PLAY -> if (c.playbackState?.state == PlaybackState.STATE_PLAYING) t.pause() else t.play()
             else -> return
         }
-        ThemeFx.main.postDelayed({ GlassWidgets.update(ctx, GlassMusicWidget::class.java) { views(it, GlassWidgets.current(it)) } }, 400)
+        ThemeFx.main.postDelayed({ GlassWidgets.update(ctx, GlassMusicWidget::class.java) { x, id -> views(x, id, GlassWidgets.current(x)) } }, 400)
     }
 
     companion object {
@@ -199,8 +210,9 @@ class GlassMusicWidget : AppWidgetProvider() {
             out
         }.getOrNull()
 
-        fun views(ctx: Context, c: MediaController?): RemoteViews {
+        fun views(ctx: Context, id: Int, c: MediaController?): RemoteViews {
             val v = RemoteViews(ctx.packageName, R.layout.widget_glass_music)
+            GlassWidgets.glass(ctx, v, id, R.id.gm_glass, R.id.gm_hint)
             val md = c?.metadata
             val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
             v.setTextViewText(R.id.gm_title, title ?: "שום דבר לא מתנגן")
@@ -214,11 +226,8 @@ class GlassMusicWidget : AppWidgetProvider() {
             v.setOnClickPendingIntent(R.id.gm_play, btn(ctx, ACT_PLAY, 432))
             v.setOnClickPendingIntent(R.id.gm_next, btn(ctx, ACT_NEXT, 433))
             // נגיעה בתמונה: פותחת את אפליקציית המוזיקה
-            val launch = c?.packageName?.let { ctx.packageManager.getLaunchIntentForPackage(it) }?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (launch != null) v.setOnClickPendingIntent(
-                R.id.gm_art,
-                PendingIntent.getActivity(ctx, 434, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
-            )
+            val launch = c?.packageName?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
+            v.setOnClickPendingIntent(R.id.gm_root, GlassBubble.tapIntent(ctx, id, GlassMusicWidget::class.java, launch))
             return v
         }
     }
