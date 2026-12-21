@@ -97,6 +97,7 @@ object GlassWidgets {
     }
 
     fun detach() {
+        ThemeFx.main.removeCallbacks(tick)
         val c = ctx
         battery?.let { r -> runCatching { c?.unregisterReceiver(r) } }
         battery = null
@@ -117,9 +118,16 @@ object GlassWidgets {
 
     private fun music() {
         val c = ctx ?: return
+        ThemeFx.main.removeCallbacks(tick)
         if (!has(c, GlassMusicWidget::class.java)) return
         update(c, GlassMusicWidget::class.java) { y, id -> GlassMusicWidget.views(y, id, controller) }
+        // פס השיר בתחתית: זז כל 5 שניות בזמן שמתנגן
+        if (controller?.playbackState?.state == PlaybackState.STATE_PLAYING && GlassMusicWidget.progress(controller) >= 0) {
+            ThemeFx.main.postDelayed(tick, 5000)
+        }
     }
+
+    private val tick = Runnable { music() }
 
     /** הנגן הפעיל עכשיו (גם כשהשירות לא מחובר כרגע) */
     fun current(c: Context): MediaController? = controller ?: runCatching {
@@ -182,6 +190,11 @@ class GlassMusicWidget : AppWidgetProvider() {
         ids.forEach { mgr.updateAppWidget(it, views(ctx, it, c)) }
     }
 
+    // שינו את הגודל: גבוה או נמוך (בגרסאות ישנות של אנדרואיד הסידור נבחר כאן)
+    override fun onAppWidgetOptionsChanged(ctx: Context, mgr: AppWidgetManager, id: Int, opts: android.os.Bundle) {
+        runCatching { mgr.updateAppWidget(id, views(ctx, id, GlassWidgets.current(ctx))) }
+    }
+
     override fun onReceive(ctx: Context, intent: Intent) {
         super.onReceive(ctx, intent)
         val c = GlassWidgets.current(ctx) ?: return
@@ -206,17 +219,45 @@ class GlassMusicWidget : AppWidgetProvider() {
         )
 
         /** תמונה בפינות מעוגלות (בווידג'ט אי אפשר לעגל תמונה אחרת) */
-        private fun rounded(src: Bitmap, px: Int): Bitmap? = runCatching {
+        private fun rounded(src: Bitmap, px: Int, k: Float = 0.22f): Bitmap? = runCatching {
             val s = if (src.config == Bitmap.Config.HARDWARE) src.copy(Bitmap.Config.ARGB_8888, false) else src
             val sc = Bitmap.createScaledBitmap(s, px, px, true)
             val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = BitmapShader(sc, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
-            Canvas(out).drawRoundRect(RectF(0f, 0f, px.toFloat(), px.toFloat()), px * 0.22f, px * 0.22f, p)
+            Canvas(out).drawRoundRect(RectF(0f, 0f, px.toFloat(), px.toFloat()), px * k, px * k, p)
             out
         }.getOrNull()
 
+        /** שני סידורים: גבוה (תמונה עגולה ושם למעלה, כפתורים גדולים) ונמוך (שורה אחת). אנדרואיד בוחר לפי הגודל */
         fun views(ctx: Context, id: Int, c: MediaController?): RemoteViews {
-            val v = RemoteViews(ctx.packageName, R.layout.widget_glass_music)
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                return RemoteViews(mapOf(
+                    android.util.SizeF(100f, 40f) to one(ctx, id, c, true),
+                    android.util.SizeF(100f, 100f) to one(ctx, id, c, false),
+                ))
+            }
+            val h = runCatching { AppWidgetManager.getInstance(ctx).getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) }.getOrDefault(0)
+            return one(ctx, id, c, h in 1..99)
+        }
+
+        /** כמה מהשיר עבר (0..1000), או -1 = לא ידוע (שידור חי וכו') */
+        fun progress(c: MediaController?): Int {
+            val st = c?.playbackState ?: return -1
+            val dur = c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+            if (dur <= 0 || st.position < 0) return -1
+            var pos = st.position
+            if (st.state == PlaybackState.STATE_PLAYING && st.lastPositionUpdateTime > 0) {
+                pos += ((android.os.SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()
+            }
+            if (pos > dur + 3000) return -1
+            return (pos.coerceIn(0, dur) * 1000 / dur).toInt()
+        }
+
+        private fun one(ctx: Context, id: Int, c: MediaController?, low: Boolean): RemoteViews {
+            val v = RemoteViews(ctx.packageName, if (low) R.layout.widget_glass_music_low else R.layout.widget_glass_music)
+            val pr = progress(c)
+            if (pr >= 0) { v.setViewVisibility(R.id.gm_bar, android.view.View.VISIBLE); v.setProgressBar(R.id.gm_bar, 1000, pr, false) }
+            else v.setViewVisibility(R.id.gm_bar, android.view.View.GONE)
             GlassWidgets.glass(ctx, v, id, R.id.gm_glass, R.id.gm_hint)
             val md = c?.metadata
             val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
@@ -224,8 +265,9 @@ class GlassMusicWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.gm_artist, md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "")
             val playing = c?.playbackState?.state == PlaybackState.STATE_PLAYING
             v.setImageViewResource(R.id.gm_play, if (playing) R.drawable.ic_p_pause else R.drawable.ic_p_play)
-            val px = (56 * ctx.resources.displayMetrics.density).toInt().coerceAtMost(200)
-            val art = (md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART))?.let { rounded(it, px) }
+            val px = ((if (low) 44 else 52) * ctx.resources.displayMetrics.density).toInt().coerceAtMost(200)
+            // בגבוה: תמונה עגולה. בנמוך: פינות מעוגלות
+            val art = (md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART))?.let { rounded(it, px, if (low) 0.22f else 0.5f) }
             if (art != null) v.setImageViewBitmap(R.id.gm_art, art) else v.setImageViewResource(R.id.gm_art, R.drawable.widget_glass_btn)
             v.setOnClickPendingIntent(R.id.gm_prev, btn(ctx, ACT_PREV, 431))
             v.setOnClickPendingIntent(R.id.gm_play, btn(ctx, ACT_PLAY, 432))
