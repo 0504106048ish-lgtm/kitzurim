@@ -2477,7 +2477,8 @@ object LivePill {
         val from = if (growNext && !instant) bg?.let { if (it.width > 0) it.width to it.height else null } else null
         growNext = false
         // התוכן יוצא מתוך המצלמה (מעבר בין השיחה להודעה)
-        val cam = camNext && !instant
+        // גם בכל הודעה חדשה (לא רק אחרי שיחה): השם וההודעה גולשים החוצה מהחור, כל אחד לצד שלו
+        val cam = (camNext || newKind == "msg") && !instant
         camNext = false
         val oldWindow = if (from != null) window else null
         if (oldWindow != null) window = null
