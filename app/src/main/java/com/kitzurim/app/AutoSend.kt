@@ -65,6 +65,8 @@ class AutoSendService : AccessibilityService() {
 
         // ערכות נושא: הגדרות מהירות מעוצבות, אנימציה בפתיחת אפליקציה
         if (event != null) runCatching { ThemeFx.onEvent(this, event) }
+        // בועת הזכוכית בטפט: איפה הנגן במסך הבית עכשיו
+        if (event != null) runCatching { GlassBubble.onEvent(this, event) }
 
         if (!AutoSend.armed(this)) return
         if (event?.packageName?.toString()?.startsWith("com.whatsapp") != true) return

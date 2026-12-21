@@ -117,6 +117,33 @@ class KitzWallpaper : WallpaperService() {
         private val bm = android.graphics.Matrix()
         private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
+        // המקום של הנגן על המסך עכשיו (משירות הנגישות, גם בזמן החלפת דף), והמקום שמצויר כרגע (מחליק אליו)
+        private val cur = RectF()
+        private var curOn = false
+        private var bubbleMoving = false
+        private val liveL: () -> Unit = { handler.post { lastNs = 0L; bubbleMoving = true; vsync() } }
+
+        /** איפה לצייר את הבועות */
+        private fun shown(): List<RectF> {
+            if (!GlassBubble.on(this@KitzWallpaper)) return emptyList()
+            if (GlassBubble.liveKnown) return if (curOn) listOf(RectF(cur)) else emptyList()
+            return bubbles.map { (r, page, _) -> val x = r.left + pageShift(page); RectF(x, r.top.toFloat(), x + r.width(), r.bottom.toFloat()) }
+        }
+
+        /** מחליקים את הבועה אל המקום החדש של הנגן. true = עוד זזה */
+        private fun stepBubble(a: Float): Boolean {
+            val t = GlassBubble.live
+            if (t == null) { curOn = false; return false }
+            if (!curOn) { cur.set(t); curOn = true; return true }
+            val l = cur.left + (t.left - cur.left) * a
+            val tp = cur.top + (t.top - cur.top) * a
+            val rr = cur.right + (t.right - cur.right) * a
+            val bt = cur.bottom + (t.bottom - cur.bottom) * a
+            val moving = kotlin.math.abs(t.left - l) > 0.5f || kotlin.math.abs(t.top - tp) > 0.5f || kotlin.math.abs(t.right - rr) > 0.5f || kotlin.math.abs(t.bottom - bt) > 0.5f
+            if (moving) cur.set(l, tp, rr, bt) else cur.set(t)
+            return moving
+        }
+
         private fun gpuBubbles(c: Canvas, b: Bitmap, left: Float, top: Float, scale: Float): Boolean {
             if (android.os.Build.VERSION.SDK_INT < 33 || !c.isHardwareAccelerated) return false
             if (bShaderFor !== b) {
@@ -130,21 +157,21 @@ class KitzWallpaper : WallpaperService() {
             bShader!!.setLocalMatrix(bm)
             shader.setInputShader("img", bShader!!)
             val d = resources.displayMetrics.density
-            for ((r, page, _) in bubbles) {
-                val x = r.left + pageShift(page)
-                if (x > w || x + r.width() < 0) continue
-                val bw = r.width().toFloat(); val bh = r.height().toFloat()
+            for (rf in shown()) {
+                val x = rf.left
+                val bw = rf.width(); val bh = rf.height()
+                if (x > w || x + bw < 0 || bw < 10f) continue
                 val rad = minOf(28f * d, minOf(bw, bh) / 2f)
                 val bevel = minOf(minOf(bw, bh) / 2f, 26f * d)
                 shader.setFloatUniform("size", bw, bh)
-                shader.setFloatUniform("origin", x, r.top.toFloat())
+                shader.setFloatUniform("origin", x, rf.top)
                 shader.setFloatUniform("radius", rad)
                 shader.setFloatUniform("bevel", bevel)
                 shader.setFloatUniform("strength", bevel * 0.55f)
                 bubblePaint.shader = shader
-                val rect = RectF(x, r.top.toFloat(), x + bw, r.top + bh)
+                val rect = RectF(x, rf.top, x + bw, rf.top + bh)
                 c.save()
-                c.translate(x, r.top.toFloat())
+                c.translate(x, rf.top)
                 c.drawRoundRect(RectF(0f, 0f, bw, bh), rad, rad, bubblePaint)
                 c.restore()
                 bubblePaint.shader = null
@@ -167,23 +194,22 @@ class KitzWallpaper : WallpaperService() {
         }
 
         private fun drawBubbles(c: Canvas, b: Bitmap, left: Float, top: Float, scale: Float) {
-            if (bubbles.isEmpty()) return
+            if (shown().isEmpty()) return
             if (runCatching { gpuBubbles(c, b, left, top, scale) }.getOrDefault(false)) return
             val src = px?.takeIf { pxFor === b } ?: IntArray(b.width * b.height).also {
                 b.getPixels(it, 0, b.width, 0, 0, b.width, b.height); px = it; pxFor = b
             }
             val d = resources.displayMetrics.density
             val off = GlassBubble.curOff; val step = GlassBubble.curStep
-            for ((r, page, _) in bubbles) {
-                // הווידג'ט נמצא בדף אחר: זז הצידה ביחד עם הדפים
-                val x = r.left + pageShift(page)
-                if (x > w || x + r.width() < 0) continue
-                val rad = minOf(28f * d, minOf(r.width(), r.height()) / 2f)
-                val q = minOf(0.5f, 420f / maxOf(r.width(), r.height()))
+            for (rf in shown()) {
+                val x = rf.left
+                if (x > w || x + rf.width() < 0 || rf.width() < 10f) continue
+                val rad = minOf(28f * d, minOf(rf.width(), rf.height()) / 2f)
+                val q = minOf(0.5f, 420f / maxOf(rf.width(), rf.height()))
                 val lens = runCatching {
-                    GlassBubble.lens(src, b.width, b.height, scale, -left, -top, x, r.top.toFloat(), r.width().toFloat(), r.height().toFloat(), q, rad, d)
+                    GlassBubble.lens(src, b.width, b.height, scale, -left, -top, x, rf.top, rf.width().toFloat(), rf.height().toFloat(), q, rad, d)
                 }.getOrNull() ?: continue
-                c.drawBitmap(lens, null, RectF(x, r.top.toFloat(), x + r.width(), r.bottom.toFloat()), bubblePaint)
+                c.drawBitmap(lens, null, RectF(x, rf.top, x + rf.width(), rf.bottom), bubblePaint)
                 lens.recycle()
             }
         }
@@ -211,7 +237,7 @@ class KitzWallpaper : WallpaperService() {
         private var vsyncOn = false
         private val onVsync = android.view.Choreographer.FrameCallback { ns ->
             vsyncOn = false
-            if (!visible || !animating()) return@FrameCallback
+            if (!visible || !(animating() || bubbleMoving)) return@FrameCallback
             val dt = if (lastNs == 0L) 0.016f else ((ns - lastNs) / 1e9f).coerceIn(0.001f, 0.05f)
             lastNs = ns
             // החלקה לפי הזמן שעבר (אותה מהירות בכל קצב מסך)
@@ -219,8 +245,11 @@ class KitzWallpaper : WallpaperService() {
             val moved = kotlin.math.abs(tx - cx) > 0.0004f || kotlin.math.abs(ty - cy) > 0.0004f
             cx += (tx - cx) * a
             cy += (ty - cy) * a
-            if (moved || isRain(weather?.code)) draw()
-            vsync()
+            // הבועה: נצמדת מהר (כמעט מיד) למקום של הנגן
+            val wasMoving = bubbleMoving
+            if (bubbleMoving) bubbleMoving = stepBubble(1f - kotlin.math.exp(-dt / 0.05f))
+            if (moved || wasMoving || isRain(weather?.code)) draw()
+            if (animating() || bubbleMoving) vsync()
         }
 
         private fun vsync() {
@@ -239,6 +268,7 @@ class KitzWallpaper : WallpaperService() {
             setTouchEventsEnabled(false)
             if (!isPreview) {
                 GlassBubble.listen(this@KitzWallpaper, prefsL)
+                GlassBubble.liveListener = liveL
                 // הווידג'טים נהיים שקופים: מעכשיו הטפט מצייר את הבועות
                 GlassWidgets.refreshAll(applicationContext)
             }
@@ -276,6 +306,7 @@ class KitzWallpaper : WallpaperService() {
         override fun onDestroy() {
             if (!isPreview) {
                 GlassBubble.unlisten(this@KitzWallpaper, prefsL)
+                if (GlassBubble.liveListener === liveL) GlassBubble.liveListener = null
                 handler.postDelayed({ GlassWidgets.refreshAll(applicationContext) }, 1500)
             }
             px = null; pxFor = null

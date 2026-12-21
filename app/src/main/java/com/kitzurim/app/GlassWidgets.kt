@@ -283,6 +283,8 @@ class GlassMusicWidget : AppWidgetProvider() {
 
         private fun one(ctx: Context, id: Int, c: MediaController?, low: Boolean): RemoteViews {
             val v = RemoteViews(ctx.packageName, if (low) R.layout.widget_glass_music_low else R.layout.widget_glass_music)
+            // לפי התיאור הזה שירות הנגישות מוצא את הנגן במסך הבית, והבועה בטפט הולכת אחריו
+            v.setContentDescription(R.id.gm_root, GlassBubble.TAG)
             val pr = progress(c)
             if (pr >= 0) { v.setViewVisibility(R.id.gm_bar, android.view.View.VISIBLE); v.setProgressBar(R.id.gm_bar, 1000, pr, false) }
             else v.setViewVisibility(R.id.gm_bar, android.view.View.GONE)

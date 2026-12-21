@@ -42,6 +42,63 @@ object GlassBubble {
     @Volatile var curOff = -1f
     @Volatile var curStep = 0f
 
+    // ---------- המקום של הנגן בזמן אמת ----------
+
+    /** התיאור של ווידג'ט המוזיקה: לפיו מוצאים אותו במסך הבית */
+    const val TAG = "נגן הזכוכית של קיצורים"
+
+    /** המקום של הנגן על המסך עכשיו, או null = לא על המסך (דף אחר, או אפליקציה פתוחה) */
+    @Volatile var live: Rect? = null
+    /** שירות הנגישות כבר מצא את הנגן לפחות פעם אחת: מעכשיו הבועה הולכת לפיו (ולא לפי הדפים) */
+    @Volatile var liveKnown = false
+    var liveListener: (() -> Unit)? = null
+    private var home: String? = null
+    private var lastLook = 0L
+
+    /** אירוע מהמסך: אם זה מסך הבית, מחפשים איפה הנגן עכשיו */
+    fun onEvent(s: android.accessibilityservice.AccessibilityService, e: android.view.accessibility.AccessibilityEvent) {
+        if (!on(s) || liveListener == null) return
+        val pkg = e.packageName?.toString() ?: return
+        val h = home ?: runCatching {
+            s.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
+        }.getOrNull()?.also { home = it } ?: return
+        if (pkg != h) {
+            // אפליקציה אחרת על המסך: אין נגן לראות
+            if (e.eventType == android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg != "com.android.systemui") set(null)
+            return
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastLook < 30) return
+        lastLook = now
+        look(s, h)
+        // אחרי שהדף נעצר: עוד בדיקה, למקום הסופי
+        ThemeFx.main.removeCallbacks(again)
+        againFor = s to h
+        ThemeFx.main.postDelayed(again, 250)
+    }
+
+    private var againFor: Pair<android.accessibilityservice.AccessibilityService, String>? = null
+    private val again = Runnable { againFor?.let { (s, h) -> runCatching { look(s, h) } } }
+
+    private fun look(s: android.accessibilityservice.AccessibilityService, h: String) {
+        val roots = runCatching { s.windows.mapNotNull { it.root }.filter { it.packageName?.toString() == h } }.getOrDefault(emptyList())
+            .ifEmpty { listOfNotNull(s.rootInActiveWindow?.takeIf { it.packageName?.toString() == h }) }
+        var found: Rect? = null
+        for (root in roots) {
+            val n = runCatching { root.findAccessibilityNodeInfosByText(TAG) }.getOrNull()?.firstOrNull { it.contentDescription?.toString() == TAG } ?: continue
+            val r = Rect(); n.getBoundsInScreen(r)
+            if (n.isVisibleToUser && r.width() > 10 && r.height() > 10) { found = r; break }
+        }
+        set(found)
+    }
+
+    private fun set(r: Rect?) {
+        if (r != null) liveKnown = true
+        if (r == live) return
+        live = r
+        liveListener?.invoke()
+    }
+
     /** באיזה דף היה הווידג'ט כשנגעו בו */
     fun page(c: Context, id: Int): Float = sp(c).getFloat("o$id", -1f)
 
