@@ -218,7 +218,7 @@ class GlassMusicWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.gm_title, title ?: "שום דבר לא מתנגן")
             v.setTextViewText(R.id.gm_artist, md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "")
             val playing = c?.playbackState?.state == PlaybackState.STATE_PLAYING
-            v.setTextViewText(R.id.gm_play, if (playing) "⏸" else "▶")
+            v.setImageViewResource(R.id.gm_play, if (playing) R.drawable.ic_p_pause else R.drawable.ic_p_play)
             val px = (56 * ctx.resources.displayMetrics.density).toInt().coerceAtMost(200)
             val art = (md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART))?.let { rounded(it, px) }
             if (art != null) v.setImageViewBitmap(R.id.gm_art, art) else v.setImageViewResource(R.id.gm_art, R.drawable.widget_glass_btn)
