@@ -202,8 +202,36 @@ class KitzWallpaper : WallpaperService() {
                 draw()
                 if (!visible) return
                 handler.removeCallbacks(this)
-                handler.postDelayed(this, if (animating()) 33L else 60_000L)
+                if (animating()) { lastNs = 0L; vsync() } else handler.postDelayed(this, 60_000L)
             }
+        }
+
+        // תנועה בהטיה: ציור בקצב של המסך (לא כל 33 מ"ש), כך שהתמונה זזה ברצף בלי קפיצות
+        private var lastNs = 0L
+        private var vsyncOn = false
+        private val onVsync = android.view.Choreographer.FrameCallback { ns ->
+            vsyncOn = false
+            if (!visible || !animating()) return@FrameCallback
+            val dt = if (lastNs == 0L) 0.016f else ((ns - lastNs) / 1e9f).coerceIn(0.001f, 0.05f)
+            lastNs = ns
+            // החלקה לפי הזמן שעבר (אותה מהירות בכל קצב מסך)
+            val a = 1f - kotlin.math.exp(-dt / 0.14f)
+            val moved = kotlin.math.abs(tx - cx) > 0.0004f || kotlin.math.abs(ty - cy) > 0.0004f
+            cx += (tx - cx) * a
+            cy += (ty - cy) * a
+            if (moved || isRain(weather?.code)) draw()
+            vsync()
+        }
+
+        private fun vsync() {
+            if (vsyncOn) return
+            vsyncOn = true
+            android.view.Choreographer.getInstance().postFrameCallback(onVsync)
+        }
+
+        private fun stopVsync() {
+            vsyncOn = false
+            android.view.Choreographer.getInstance().removeFrameCallback(onVsync)
         }
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
@@ -222,11 +250,11 @@ class KitzWallpaper : WallpaperService() {
                 reload()
                 loadBubbles()
                 if (mode == Wallpapers.MODE_TILT) startSensor() else stopSensor()
-                handler.removeCallbacks(frame)
+                handler.removeCallbacks(frame); stopVsync()
                 handler.post(frame)
             } else {
                 stopSensor()
-                handler.removeCallbacks(frame)
+                handler.removeCallbacks(frame); stopVsync()
             }
         }
 
@@ -241,7 +269,7 @@ class KitzWallpaper : WallpaperService() {
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
             visible = false
             stopSensor()
-            handler.removeCallbacks(frame)
+            handler.removeCallbacks(frame); stopVsync()
             super.onSurfaceDestroyed(holder)
         }
 
@@ -252,7 +280,7 @@ class KitzWallpaper : WallpaperService() {
             }
             px = null; pxFor = null
             stopSensor()
-            handler.removeCallbacks(frame)
+            handler.removeCallbacks(frame); stopVsync()
             bmp?.recycle()
             bmp = null
             super.onDestroy()
@@ -298,14 +326,15 @@ class KitzWallpaper : WallpaperService() {
                 val roll = ori[2]
                 val b = base ?: floatArrayOf(pitch, roll).also { base = it }
                 // כמה מעלות הטית מאז שהמסך נדלק; עד ~20 מעלות לכל צד
-                tx = ((roll - b[1]) / 0.35f).coerceIn(-1f, 1f)
-                ty = ((pitch - b[0]) / 0.35f).coerceIn(-1f, 1f)
+                // הרעד הקטן של היד מסונן, כדי שהיעד עצמו לא יקפוץ
+                tx += (((roll - b[1]) / 0.45f).coerceIn(-1f, 1f) - tx) * 0.3f
+                ty += (((pitch - b[0]) / 0.45f).coerceIn(-1f, 1f) - ty) * 0.3f
                 // הטיה איטית לאורך זמן: הבסיס זוחל אחרי הטלפון, כך שהתמונה חוזרת לאמצע
                 b[0] += (pitch - b[0]) * 0.01f
                 b[1] += (roll - b[1]) * 0.01f
             } else {
-                tx = (-e.values[0] / 4f).coerceIn(-1f, 1f)
-                ty = ((e.values[1] - 6f) / 4f).coerceIn(-1f, 1f)
+                tx += ((-e.values[0] / 5f).coerceIn(-1f, 1f) - tx) * 0.2f
+                ty += (((e.values[1] - 6f) / 5f).coerceIn(-1f, 1f) - ty) * 0.2f
             }
         }
 
@@ -330,14 +359,12 @@ class KitzWallpaper : WallpaperService() {
                 weatherAt = now
                 weather = runCatching { Weather.cached(this@KitzWallpaper) }.getOrNull()
             }
-            cx += (tx - cx) * 0.12f
-            cy += (ty - cy) * 0.12f
 
             val b = bmp
             if (b == null) {
                 drawGradient(c)
             } else {
-                val zoom = if (mode == Wallpapers.MODE_TILT) 1.12f else 1f
+                val zoom = if (mode == Wallpapers.MODE_TILT) 1.06f else 1f
                 val scale = maxOf(w / b.width.toFloat(), h / b.height.toFloat()) * zoom
                 val dw = b.width * scale
                 val dh = b.height * scale
