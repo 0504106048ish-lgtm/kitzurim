@@ -78,6 +78,8 @@ class HomeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumes.intValue++
+        // הסמל "טלפון" (סמל אמיתי, עליו הסימן האדום של שיחה שלא נענתה): נדלק כבר בפתיחה, לא רק אחרי שיחה שלא נענתה
+        runCatching { DialerHome.ensureIcon(applicationContext) }
         // העיגול הוורוד לכיוון מופיע רק בדף "עוד" (גודל ומיקום), ראו HomeScreen
 
     }
