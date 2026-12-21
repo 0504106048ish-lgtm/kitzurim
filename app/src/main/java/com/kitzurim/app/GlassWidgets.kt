@@ -122,12 +122,29 @@ object GlassWidgets {
         if (!has(c, GlassMusicWidget::class.java)) return
         update(c, GlassMusicWidget::class.java) { y, id -> GlassMusicWidget.views(y, id, controller) }
         // פס השיר בתחתית: זז כל 5 שניות בזמן שמתנגן
-        if (controller?.playbackState?.state == PlaybackState.STATE_PLAYING && GlassMusicWidget.progress(controller) >= 0) {
-            ThemeFx.main.postDelayed(tick, 5000)
-        }
+        bar()
     }
 
-    private val tick = Runnable { music() }
+    /**
+     * פס השיר מתקדם בצורה חלקה: כל שנייה מעדכנים רק את הפס (בלי התמונות), כך שכל צעד הוא פיקסל או שניים.
+     * רק בזמן שמתנגן ושהמסך דולק
+     */
+    private fun bar() {
+        ThemeFx.main.removeCallbacks(tick)
+        val c = ctx ?: return
+        val pr = GlassMusicWidget.progress(controller)
+        if (controller?.playbackState?.state != PlaybackState.STATE_PLAYING || pr < 0) return
+        val mgr = AppWidgetManager.getInstance(c) ?: return
+        val ids = runCatching { mgr.getAppWidgetIds(ComponentName(c, GlassMusicWidget::class.java)) }.getOrNull() ?: return
+        if (ids.isEmpty()) return
+        val on = c.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
+        if (on) {
+            ids.forEach { id -> runCatching { mgr.partiallyUpdateAppWidget(id, GlassMusicWidget.barOnly(c, id, pr)) } }
+        }
+        ThemeFx.main.postDelayed(tick, if (on) 1000L else 5000L)
+    }
+
+    private val tick = Runnable { bar() }
 
     /** הנגן הפעיל עכשיו (גם כשהשירות לא מחובר כרגע) */
     fun current(c: Context): MediaController? = controller ?: runCatching {
@@ -238,6 +255,17 @@ class GlassMusicWidget : AppWidgetProvider() {
             }
             val h = runCatching { AppWidgetManager.getInstance(ctx).getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) }.getOrDefault(0)
             return one(ctx, id, c, h in 1..99)
+        }
+
+        /** רק הפס, באותו מבנה כמו הווידג'ט (גבוה ונמוך), כדי שהעדכון החלקי יתאים למה שמוצג */
+        fun barOnly(ctx: Context, id: Int, pr: Int): RemoteViews {
+            fun one(low: Boolean) = RemoteViews(ctx.packageName, if (low) R.layout.widget_glass_music_low else R.layout.widget_glass_music)
+                .apply { setProgressBar(R.id.gm_bar, 1000, pr, false) }
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                return RemoteViews(mapOf(android.util.SizeF(100f, 40f) to one(true), android.util.SizeF(100f, 100f) to one(false)))
+            }
+            val h = runCatching { AppWidgetManager.getInstance(ctx).getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) }.getOrDefault(0)
+            return one(h in 1..99)
         }
 
         /** כמה מהשיר עבר (0..1000), או -1 = לא ידוע (שידור חי וכו') */
