@@ -1454,17 +1454,10 @@ object LivePill {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER
         }
-        fun ctl(symbol: String, size: Int, filled: Boolean, onClick: () -> Unit) = TextView(s).apply {
-            text = symbol
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (filled) 18f else 17f)
-            setTextColor(if (filled) Color.BLACK else Color.WHITE)
-            if (filled) background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                // לבן עם ברק עדין (מלמעלה לבן, למטה אפרפר), כמו כפתור זכוכית
-                orientation = GradientDrawable.Orientation.TOP_BOTTOM
-                colors = intArrayOf(Color.WHITE, Color.rgb(227, 230, 238))
-            }
+        // כפתורי זכוכית שקופים: עיגול שקוף עם מסגרת דקה בהירה, וסמל נקי בפנים (במקום תווים של טקסט)
+        fun ctl(icon: Int, size: Int, filled: Boolean, onClick: () -> Unit) = TextView(s).apply {
+            text = ""
+            background = glassButton(s, icon, filled)
             layoutParams = LinearLayout.LayoutParams((size * d).toInt(), (size * d).toInt()).apply {
                 marginStart = (14 * d).toInt()
                 marginEnd = (14 * d).toInt()
@@ -1476,15 +1469,15 @@ object LivePill {
             }
         }
         val skip = optSkip
-        if (skip) controls.addView(ctl("⏮︎", 36, false) { runCatching { c.transportControls.skipToPrevious() } })
-        val play = ctl("❚❚", 40, true) {
+        if (skip) controls.addView(ctl(R.drawable.ic_p_prev, 38, false) { runCatching { c.transportControls.skipToPrevious() } })
+        val play = ctl(R.drawable.ic_p_pause, 44, true) {
             runCatching {
                 if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
                 else c.transportControls.play()
             }
         }
         controls.addView(play)
-        if (skip) controls.addView(ctl("⏭︎", 36, false) { runCatching { c.transportControls.skipToNext() } })
+        if (skip) controls.addView(ctl(R.drawable.ic_p_next, 38, false) { runCatching { c.transportControls.skipToNext() } })
         box.addView(controls, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (2 * d).toInt() })
 
         pv = PlayerViews(title, artist, cover, seek, pos, dur, play)
@@ -1549,7 +1542,8 @@ object LivePill {
             }
         }
         val playing = st?.state == PlaybackState.STATE_PLAYING
-        v.play.text = if (playing) "❚❚" else "▶︎"
+        val want = if (playing) R.drawable.ic_p_pause else R.drawable.ic_p_play
+        if (v.play.tag != want) { v.play.tag = want; v.play.background = glassButton(v.play.context, want, true) }
         val length = md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
         if (st != null && length > 0) {
             val at = (st.position + if (playing) ((SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong() else 0L)
@@ -3076,6 +3070,21 @@ object LivePill {
             start()
         }
         main.postDelayed({ if (pill === p) removeNow() }, 430)
+    }
+
+    /** כפתור זכוכית עגול ושקוף לנגן, עם הסמל באמצע. הכפתור הראשי (הפעלה / השהיה) קצת יותר בהיר */
+    private fun glassButton(ctx: Context, icon: Int, main: Boolean): android.graphics.drawable.Drawable {
+        val d = ctx.resources.displayMetrics.density
+        val ring = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            orientation = GradientDrawable.Orientation.TOP_BOTTOM
+            colors = if (main) intArrayOf(Color.argb(80, 255, 255, 255), Color.argb(34, 255, 255, 255))
+            else intArrayOf(Color.argb(46, 255, 255, 255), Color.argb(16, 255, 255, 255))
+            setStroke((1 * d).toInt().coerceAtLeast(1), Color.argb(if (main) 140 else 100, 255, 255, 255))
+        }
+        val sym = ctx.getDrawable(icon)!!.mutate().apply { setTint(Color.WHITE) }
+        val inset = ((if (main) 11 else 10) * d).toInt()
+        return android.graphics.drawable.LayerDrawable(arrayOf(ring, android.graphics.drawable.InsetDrawable(sym, inset)))
     }
 
     /** מכווץ / מותח כמה חלונות יחד מאותה נקודה (מרכז החור), כאילו הם גוש אחד */

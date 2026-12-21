@@ -252,6 +252,21 @@
                 <data android:scheme="tel" />
             </intent-filter>
         </activity>
+        <!-- הסמל "טלפון" של קיצורים: סמל אמיתי ברשימת האפליקציות (לא קיצור דרך), כדי שהסימן האדום של שיחה שלא נענתה
+             יופיע עליו. נדלק רק כשהחייגן של קיצורים פעיל -->
+        <activity-alias
+            android:name=".PhoneIcon"
+            android:targetActivity=".DialActivity"
+            android:label="טלפון"
+            android:icon="@mipmap/ic_phone_launcher"
+            android:roundIcon="@mipmap/ic_phone_launcher"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name=".KitzInCallService"

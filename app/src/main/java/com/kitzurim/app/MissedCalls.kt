@@ -69,6 +69,8 @@ object MissedCalls {
     }
 
     fun show(c: Context, count: Int, number: String?) {
+        // הסימן האדום מופיע על סמל אמיתי של קיצורים: מוודאים שהסמל "טלפון" דלוק
+        runCatching { DialerHome.ensureIcon(c) }
         val nm = c.getSystemService(NotificationManager::class.java) ?: return
         if (count <= 0) { nm.cancel(ID); return }
         runCatching {

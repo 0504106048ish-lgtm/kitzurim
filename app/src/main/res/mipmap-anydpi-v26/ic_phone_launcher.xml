@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- הסמל "טלפון" של קיצורים ברשימת האפליקציות: סמל אמיתי (לא קיצור), כדי שהסימן האדום של שיחה שלא נענתה יופיע עליו -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/phone_icon_bg" />
+    <foreground android:drawable="@drawable/ic_phone_neon" />
+</adaptive-icon>

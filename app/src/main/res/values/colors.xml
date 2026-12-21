@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_bg">#185FA5</color>
+    <color name="phone_icon_bg">#FF0B0E14</color>
 </resources>

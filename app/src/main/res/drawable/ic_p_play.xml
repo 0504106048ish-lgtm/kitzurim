@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- נגן: הפעלה (משולש מעוגל) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M8.5,5.6C8.5,4.8 9.4,4.3 10.1,4.8L18.6,10.7C19.2,11.1 19.2,12.1 18.6,12.5L10.1,18.4C9.4,18.9 8.5,18.4 8.5,17.6Z" />
+</vector>

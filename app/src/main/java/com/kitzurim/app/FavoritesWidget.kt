@@ -83,6 +83,21 @@ object DialerHome {
                 ctx.packageManager.setComponentEnabledSetting(ComponentName(ctx, it), state, PackageManager.DONT_KILL_APP)
             }
         }
+        runCatching { ctx.packageManager.setComponentEnabledSetting(icon(ctx), state, PackageManager.DONT_KILL_APP) }
+    }
+
+    /** הסמל "טלפון" ברשימת האפליקציות (סמל אמיתי: עליו מופיע הסימן האדום של שיחה שלא נענתה) */
+    private fun icon(ctx: Context) = ComponentName(ctx.packageName, "${ctx.packageName}.PhoneIcon")
+
+    /** החייגן של קיצורים פעיל אבל הסמל עוד כבוי (מגרסה קודמת): מדליקים אותו */
+    fun ensureIcon(ctx: Context) {
+        if (!NotchPrefs.dialerHome(ctx)) return
+        // רק כשקיצורים היא אפליקציית הטלפון
+        val dialer = runCatching { ctx.getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage }.getOrNull()
+        if (dialer != ctx.packageName) return
+        val pm = ctx.packageManager
+        if (runCatching { pm.getComponentEnabledSetting(icon(ctx)) }.getOrNull() == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) return
+        runCatching { pm.setComponentEnabledSetting(icon(ctx), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP) }
     }
 
     /** מדליק ומבקש להוסיף למסך הבית: קודם הקיצור, ואחריו הווידג'ט */
@@ -94,12 +109,10 @@ object DialerHome {
             .setIcon(IconCompat.createWithResource(ctx, R.drawable.ic_phone_neon))
             .setIntent(Intent(ctx, DialActivity::class.java).setAction(Intent.ACTION_DIAL))
             .build()
-        runCatching {
-            ShortcutManagerCompat.enableShortcuts(ctx, listOf(info))
-            if (ShortcutManagerCompat.isRequestPinShortcutSupported(ctx)) {
-                ShortcutManagerCompat.requestPinShortcut(ctx, info, null)
-            }
-        }
+        // קיצור דרך לא מקבל סימן אדום של שיחה שלא נענתה, לכן לא מבקשים יותר להוסיף אותו:
+        // הסמל "טלפון" נמצא ברשימת האפליקציות, ומשם גוררים אותו למסך הבית
+        runCatching { ShortcutManagerCompat.enableShortcuts(ctx, listOf(info)) }
+        Actions.toast(ctx, "הסמל \"טלפון\" נמצא ברשימת האפליקציות: גוררים אותו למסך הבית, ועליו יופיע הסימן האדום של שיחה שלא נענתה")
         // הווידג'ט: הטלפון שואל איפה לשים אותו (רגע אחרי, כדי שהשאלות לא יעלו אחת על השנייה)
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             runCatching {

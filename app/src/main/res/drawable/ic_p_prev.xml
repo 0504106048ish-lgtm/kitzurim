@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- נגן: השיר הקודם -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M18.5,7.1C18.5,6.3 17.6,5.8 16.9,6.3L10.6,10.9C10,11.3 10,12.2 10.6,12.6L16.9,17.2C17.6,17.7 18.5,17.2 18.5,16.4Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M6.3,6h1.2a0.8,0.8 0,0 1,0.8 0.8v10.4a0.8,0.8 0,0 1,-0.8 0.8h-1.2a0.8,0.8 0,0 1,-0.8 -0.8v-10.4a0.8,0.8 0,0 1,0.8 -0.8z" />
+</vector>

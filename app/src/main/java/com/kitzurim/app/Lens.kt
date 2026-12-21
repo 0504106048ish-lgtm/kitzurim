@@ -178,7 +178,14 @@ object Lens {
         fun draw(c: Canvas, host: View?, rect: RectF, r: Float): Boolean {
             val b = shot ?: return false
             if (host == null || !host.isAttachedToWindow) return false
-            host.getLocationOnScreen(loc)
+            // המיקום של הגלולה בלי ההגדלה שלה (בזמן שהנגן נפתח הוא מוקטן): אחרת הרקע בזכוכית מצויר במקום של
+            // הגודל הקטן, נשאר ככה כל הפתיחה, וקופץ למקום הנכון רק אחרי שהנגן נפתח לגמרי
+            val parent = host.parent as? View
+            if (parent != null) {
+                parent.getLocationOnScreen(loc)
+                loc[0] += (host.left + host.translationX).toInt()
+                loc[1] += (host.top + host.translationY).toInt()
+            } else host.getLocationOnScreen(loc)
             val ox = loc[0] + rect.left
             val oy = loc[1] + rect.top
             if (shaderFor !== b) {
