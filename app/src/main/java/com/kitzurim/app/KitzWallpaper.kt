@@ -121,11 +121,19 @@ class KitzWallpaper : WallpaperService() {
         private val cur = RectF()
         private var curOn = false
         private var bubbleMoving = false
+        // נעילה ופתיחה: מציירים שוב (על מסך הנעילה בלי בועה, אחרי הפתיחה איתה)
+        private val lockR = object : android.content.BroadcastReceiver() {
+            override fun onReceive(x: Context, i: android.content.Intent) { handler.postDelayed({ draw() }, 60) }
+        }
+        private var lockOn = false
+
         private val liveL: () -> Unit = { handler.post { lastNs = 0L; bubbleMoving = true; vsync() } }
 
         /** איפה לצייר את הבועות */
         private fun shown(): List<RectF> {
             if (!GlassBubble.on(this@KitzWallpaper)) return emptyList()
+            // מסך נעילה: הטפט נראה, אבל הנגן לא
+            if (runCatching { getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked }.getOrNull() == true) return emptyList()
             if (GlassBubble.liveKnown) return if (curOn) listOf(RectF(cur)) else emptyList()
             return bubbles.map { (r, page, _) -> val x = r.left + pageShift(page); RectF(x, r.top.toFloat(), x + r.width(), r.bottom.toFloat()) }
         }
@@ -269,6 +277,12 @@ class KitzWallpaper : WallpaperService() {
             if (!isPreview) {
                 GlassBubble.listen(this@KitzWallpaper, prefsL)
                 GlassBubble.liveListener = liveL
+                runCatching {
+                    registerReceiver(lockR, android.content.IntentFilter().apply {
+                        addAction(android.content.Intent.ACTION_SCREEN_ON); addAction(android.content.Intent.ACTION_SCREEN_OFF); addAction(android.content.Intent.ACTION_USER_PRESENT)
+                    })
+                    lockOn = true
+                }
                 // הווידג'טים נהיים שקופים: מעכשיו הטפט מצייר את הבועות
                 GlassWidgets.refreshAll(applicationContext)
             }
@@ -307,6 +321,7 @@ class KitzWallpaper : WallpaperService() {
             if (!isPreview) {
                 GlassBubble.unlisten(this@KitzWallpaper, prefsL)
                 if (GlassBubble.liveListener === liveL) GlassBubble.liveListener = null
+                if (lockOn) { runCatching { unregisterReceiver(lockR) }; lockOn = false }
                 handler.postDelayed({ GlassWidgets.refreshAll(applicationContext) }, 1500)
             }
             px = null; pxFor = null

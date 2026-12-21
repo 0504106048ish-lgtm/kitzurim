@@ -84,13 +84,23 @@ object GlassBubble {
         val roots = runCatching { s.windows.mapNotNull { it.root }.filter { it.packageName?.toString() == h } }.getOrDefault(emptyList())
             .ifEmpty { listOfNotNull(s.rootInActiveWindow?.takeIf { it.packageName?.toString() == h }) }
         var found: Rect? = null
+        val (sw, sh) = screen(s)
         for (root in roots) {
-            val n = runCatching { root.findAccessibilityNodeInfosByText(TAG) }.getOrNull()?.firstOrNull { it.contentDescription?.toString() == TAG } ?: continue
-            val r = Rect(); n.getBoundsInScreen(r)
-            if (n.isVisibleToUser && r.width() > 10 && r.height() > 10) { found = r; break }
+            val nodes = (runCatching { root.findAccessibilityNodeInfosByText(TAG) }.getOrNull().orEmpty().filter { it.contentDescription?.toString() == TAG }) +
+                runCatching { root.findAccessibilityNodeInfosByViewId("${s.packageName}:id/gm_root") }.getOrNull().orEmpty()
+            for (n in nodes) {
+                val r = Rect(); n.getBoundsInScreen(r)
+                // רק נגן שבאמת על המסך (לא בדף אחר, לא מגירת האפליקציות)
+                if (!n.isVisibleToUser || r.width() < 20 || r.height() < 20) continue
+                if (r.right <= 0 || r.left >= sw || r.bottom <= 0 || r.top >= sh) continue
+                if (found == null || (live != null && dist(r, live!!) < dist(found, live!!))) found = r
+            }
+            if (found != null) break
         }
         set(found)
     }
+
+    private fun dist(a: Rect, b: Rect) = kotlin.math.abs(a.centerX() - b.centerX()) + kotlin.math.abs(a.centerY() - b.centerY())
 
     private fun set(r: Rect?) {
         if (r != null) liveKnown = true
