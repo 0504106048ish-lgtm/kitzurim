@@ -26,6 +26,37 @@ import kotlin.random.Random
  * לפי השעה = גוון שמשתנה במשך היום (זריחה, יום, שקיעה, לילה), ולפי מזג האוויר (גשם = טיפות).
  * מצייר רק כשהטפט נראה, כדי לא לבזבז סוללה.
  */
+/** הבועה: האמצע בגודל אמיתי, ורק פס בקצה מגדיל ומתעקם פנימה (כמו זכוכית עבה), עם קצת אור בקצה */
+private const val BUBBLE = """
+    uniform shader img;
+    uniform float2 size;
+    uniform float2 origin;
+    uniform float radius;
+    uniform float bevel;
+    uniform float strength;
+    float sdBox(float2 p, float2 b, float r) {
+        float2 q = abs(p) - b + r;
+        return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+    }
+    half4 main(float2 p) {
+        float2 c = size * 0.5;
+        float2 rel = p - c;
+        float inside = -sdBox(rel, c, radius);
+        float t = 1.0 - clamp(inside / max(bevel, 1.0), 0.0, 1.0);
+        float k = t * t * (3.0 - 2.0 * t);
+        float e = 1.0;
+        float2 g = float2(sdBox(rel + float2(e, 0.0), c, radius) - sdBox(rel - float2(e, 0.0), c, radius),
+                          sdBox(rel + float2(0.0, e), c, radius) - sdBox(rel - float2(0.0, e), c, radius));
+        float gl = length(g);
+        float2 n = gl > 0.0001 ? g / gl : float2(0.0);
+        float2 src = origin + p - n * k * strength;
+        half4 col = img.eval(src);
+        // קצת יותר בהיר בקצה, כמו אור שנשבר בזכוכית
+        col.rgb = min(col.rgb * (1.0 + 0.18 * k) + 0.10 * k * k, half3(1.0));
+        return col;
+    }
+"""
+
 class KitzWallpaper : WallpaperService() {
     override fun onCreateEngine(): Engine = KitzEngine()
 
@@ -71,15 +102,73 @@ class KitzWallpaper : WallpaperService() {
             val c: Context = this@KitzWallpaper
             if (!GlassBubble.on(c)) { bubbles = emptyList(); return }
             val mgr = android.appwidget.AppWidgetManager.getInstance(c)
-            val alive = listOf(GlassClockWidget::class.java, GlassBatteryWidget::class.java, GlassMusicWidget::class.java).flatMap { cls ->
+            // הבועה רק מסביב לווידג'ט המוזיקה
+            val alive = listOf(GlassMusicWidget::class.java).flatMap { cls ->
                 runCatching { mgr.getAppWidgetIds(android.content.ComponentName(c, cls)).toList() }.getOrDefault(emptyList())
             }.toSet()
             bubbles = GlassBubble.all(c).filter { it.key in alive }.map { (id, r) -> Triple(r, GlassBubble.page(c, id), id) }
         }
 
         /** הבועות על הטפט: כל אחת מגדילה את מה שמתחתיה בשוליים, וזזה עם הדף כמו הווידג'ט */
+        // הבועה על המעבד הגרפי (אנדרואיד 13 ומעלה): חלקה גם כשהתמונה זזה בהטיה
+        private var bShader: android.graphics.BitmapShader? = null
+        private var bShaderFor: Bitmap? = null
+        private var rt: Any? = null
+        private val bm = android.graphics.Matrix()
+        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+        private fun gpuBubbles(c: Canvas, b: Bitmap, left: Float, top: Float, scale: Float): Boolean {
+            if (android.os.Build.VERSION.SDK_INT < 33 || !c.isHardwareAccelerated) return false
+            if (bShaderFor !== b) {
+                bShaderFor = b
+                bShader = android.graphics.BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = android.graphics.BitmapShader.FILTER_MODE_LINEAR }
+                rt = runCatching { android.graphics.RuntimeShader(BUBBLE).apply { setInputShader("img", bShader!!) } }.getOrNull()
+            }
+            val shader = rt as? android.graphics.RuntimeShader ?: return false
+            // הטפט כמו שהוא מצויר עכשיו (כולל ההטיה)
+            bm.setScale(scale, scale); bm.postTranslate(left, top)
+            bShader!!.setLocalMatrix(bm)
+            shader.setInputShader("img", bShader!!)
+            val d = resources.displayMetrics.density
+            for ((r, page, _) in bubbles) {
+                val x = r.left + pageShift(page)
+                if (x > w || x + r.width() < 0) continue
+                val bw = r.width().toFloat(); val bh = r.height().toFloat()
+                val rad = minOf(28f * d, minOf(bw, bh) / 2f)
+                val bevel = minOf(minOf(bw, bh) / 2f, 26f * d)
+                shader.setFloatUniform("size", bw, bh)
+                shader.setFloatUniform("origin", x, r.top.toFloat())
+                shader.setFloatUniform("radius", rad)
+                shader.setFloatUniform("bevel", bevel)
+                shader.setFloatUniform("strength", bevel * 0.55f)
+                bubblePaint.shader = shader
+                val rect = RectF(x, r.top.toFloat(), x + bw, r.top + bh)
+                c.save()
+                c.translate(x, r.top.toFloat())
+                c.drawRoundRect(RectF(0f, 0f, bw, bh), rad, rad, bubblePaint)
+                c.restore()
+                bubblePaint.shader = null
+                // מסגרת דקה בהירה, חזקה יותר למעלה
+                rimPaint.strokeWidth = 1.2f * d
+                rimPaint.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, intArrayOf(0xB3FFFFFF.toInt(), 0x40FFFFFF, 0x80FFFFFF.toInt()), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+                val i = rimPaint.strokeWidth / 2f
+                c.drawRoundRect(RectF(rect.left + i, rect.top + i, rect.right - i, rect.bottom - i), rad - i, rad - i, rimPaint)
+            }
+            return true
+        }
+
+        // הטפט מדווח על החלפת דף? (בחלק מהמשגרים לא). אם לא, הבועה נשארת במקום
+        private var firstOff = Float.NaN
+        private var offMoves = false
+        private fun pageShift(page: Float): Float {
+            val off = GlassBubble.curOff; val step = GlassBubble.curStep
+            if (!offMoves || off < 0f || page < 0f || step <= 0f) return 0f
+            return -(off - page) / step * w
+        }
+
         private fun drawBubbles(c: Canvas, b: Bitmap, left: Float, top: Float, scale: Float) {
             if (bubbles.isEmpty()) return
+            if (runCatching { gpuBubbles(c, b, left, top, scale) }.getOrDefault(false)) return
             val src = px?.takeIf { pxFor === b } ?: IntArray(b.width * b.height).also {
                 b.getPixels(it, 0, b.width, 0, 0, b.width, b.height); px = it; pxFor = b
             }
@@ -87,8 +176,7 @@ class KitzWallpaper : WallpaperService() {
             val off = GlassBubble.curOff; val step = GlassBubble.curStep
             for ((r, page, _) in bubbles) {
                 // הווידג'ט נמצא בדף אחר: זז הצידה ביחד עם הדפים
-                val dx = if (off >= 0f && page >= 0f && step > 0f) -(off - page) / step * w else 0f
-                val x = r.left + dx
+                val x = r.left + pageShift(page)
                 if (x > w || x + r.width() < 0) continue
                 val rad = minOf(28f * d, minOf(r.width(), r.height()) / 2f)
                 val q = minOf(0.5f, 420f / maxOf(r.width(), r.height()))
@@ -104,6 +192,7 @@ class KitzWallpaper : WallpaperService() {
             super.onOffsetsChanged(xOffset, yOffset, xStep, yStep, xPixels, yPixels)
             GlassBubble.curOff = xOffset
             GlassBubble.curStep = xStep
+            if (firstOff.isNaN()) firstOff = xOffset else if (xOffset != firstOff) offMoves = true
             if (bubbles.isNotEmpty() && visible) draw()
         }
         private var dropsReady = false
@@ -226,7 +315,8 @@ class KitzWallpaper : WallpaperService() {
         private fun draw() {
             if (w == 0 || h == 0) return
             val holder = surfaceHolder
-            val canvas = try { holder.lockCanvas() } catch (_: Exception) { null } ?: return
+            val canvas = try { holder.lockHardwareCanvas() } catch (_: Exception) { null }
+                ?: try { holder.lockCanvas() } catch (_: Exception) { null } ?: return
             try {
                 render(canvas)
             } finally {

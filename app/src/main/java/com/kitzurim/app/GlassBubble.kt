@@ -160,7 +160,7 @@ object GlassBubble {
         val out = IntArray(w * h)
         val r = RectF(bx, by, bx + bw, by + bh)
         val band = min(r.width(), r.height()) * 0.3f
-        val k = 0.79f
+        val k = 0.32f
         val cx = bx + bw / 2f; val cy = by + bh / 2f
         val hx = bw / 2f - rad; val hy = bh / 2f - rad
         for (y in 0 until h) for (x in 0 until w) {
