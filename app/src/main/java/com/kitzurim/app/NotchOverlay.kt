@@ -538,8 +538,8 @@ object NotchOverlay {
             // שיר: מהנגן שמנגן עכשיו (צריך גישה להתראות)
             val wantMusic = NotchPrefs.musicRing(s) || (NotchPrefs.pill(s) && (NotchPrefs.pillMusic(s) || NotchPrefs.pillMusicLive(s)))
             val now = if (wantMusic) nowPlaying(s) else null
-            // אורך השיר לא ידוע: טבעת מלאה, כדי שעדיין יראו שמשהו מתנגן
-            val m = if (NotchPrefs.musicRing(s)) now?.let { it.second ?: 1f } else null
+            // אורך השיר לא ידוע או שידור חי (רדיו, קול פליי): בלי טבעת בכלל (לא טבעת מלאה שנראית כמו סוף השיר)
+            val m = if (NotchPrefs.musicRing(s)) now?.second else null
             if (m != music) {
                 music = m
                 changed = true
@@ -597,7 +597,8 @@ object NotchOverlay {
                 null
             } else {
                 val pos = st.position + ((SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()
-                (pos.toFloat() / duration).coerceIn(0f, 1f)
+                // שידור חי: המיקום עובר את "האורך" (או שאין מיקום בכלל). אין התקדמות אמיתית, אז לא מראים
+                if (st.position < 0 || pos > duration + 3000) null else (pos.toFloat() / duration).coerceIn(0f, 1f)
             }
             // סרטון (למשל בוואטסאפ) בלי שם: זה לא שיר, לא מראים כלום
             if (title.isBlank()) null else title to progress

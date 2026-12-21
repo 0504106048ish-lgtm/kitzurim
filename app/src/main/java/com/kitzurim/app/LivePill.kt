@@ -1800,7 +1800,8 @@ object LivePill {
 
     /** איפה השיר (0 עד 1). אורך לא ידוע: מסגרת מלאה */
     fun musicProgress(p: Float?) {
-        songProgress = p ?: 1f
+        // אורך לא ידוע או שידור חי: בלי מסגרת מתמלאת (לא מלאה כאילו השיר נגמר)
+        songProgress = p ?: 0f
         refreshOutline()
     }
 
@@ -2939,7 +2940,8 @@ object LivePill {
         // מסך נעול או כבוי: אנדרואיד לפעמים לא מריץ את האנימציה, והטקסט נשאר שקוף (שחור על שחור).
         // ליתר ביטחון: אחרי רגע הכול מוצג בכל מקרה, ברוחב המלא
         main.postDelayed({
-            if (window !== root) return@postDelayed
+            // נסגרת כבר (kind ריק): לא מחזירים את הטקסט והכפתורים, אחרת הם נשארים לבד בלי המסגרת
+            if (window !== root || kind == null) return@postDelayed
             left.animate().cancel(); right.animate().cancel(); extra?.animate()?.cancel()
             left.alpha = 1f; right.alpha = 1f; extra?.alpha = 1f
             left.translationX = 0f; right.translationX = 0f
@@ -2968,7 +2970,7 @@ object LivePill {
         val b = bg ?: return removeNow()
         val wasPlayer = kind == "player"
         kind = null
-        p.animate().alpha(0f).setDuration(120).start()
+        if (wasPlayer) p.animate().alpha(0f).setDuration(120).start()
         if (wasPlayer) {
             // הנגן ("קפיץ"): נמעך לרגע, ואז מתכווץ לנקודה על החור ונבלע בו
             outline?.animate()?.alpha(0f)?.setDuration(80)?.start()
@@ -2990,12 +2992,16 @@ object LivePill {
         }
         outline?.animate()?.alpha(0f)?.setDuration(100)?.start()
         outline = null
-        body?.animate()?.alpha(0f)?.setDuration(100)?.start()
-        extra?.animate()?.alpha(0f)?.setDuration(100)?.start()
         main.removeCallbacks(playerTick)
         val w0 = b.width.coerceAtLeast(collapsedW)
         val h0 = b.height
         val hMin = p.height.takeIf { it > 0 } ?: h0
+        // התוכן (הטקסט, הכפתורים של השיחה, ההודעה) נסגר ביחד עם המסגרת ובתוכה: מתכווץ איתה לאמצע ודוהה,
+        // ולא נשאר רגע לבד בלי רקע אחרי שהמסגרת כבר נעלמה
+        val under = listOfNotNull<View>(body, extra)
+        val inside = listOf<View>(p) + under
+        inside.forEach { v -> v.animate().cancel(); v.pivotX = v.width / 2f; v.pivotY = 0f }
+        val bodyH0 = (h0 - hMin).coerceAtLeast(1)
         ValueAnimator.ofFloat(1f, 0f).apply {
             duration = 240
             interpolator = AccelerateInterpolator()
@@ -3005,6 +3011,11 @@ object LivePill {
                 lp.width = (collapsedW + (w0 - collapsedW) * f).toInt()
                 lp.height = (hMin + (h0 - hMin) * f).toInt()
                 b.layoutParams = lp
+                val sx = (lp.width.toFloat() / w0).coerceIn(0f, 1f)
+                val sy = ((lp.height - hMin).toFloat() / bodyH0).coerceIn(0f, 1f)
+                val a = (f * 1.6f - 0.25f).coerceIn(0f, 1f)
+                p.scaleX = sx; p.alpha = a
+                under.forEach { v -> v.scaleX = sx; v.scaleY = sy; v.alpha = a * sy }
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
