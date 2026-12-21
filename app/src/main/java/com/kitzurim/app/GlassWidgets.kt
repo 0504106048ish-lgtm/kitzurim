@@ -1,0 +1,225 @@
+package com.kitzurim.app
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.provider.AlarmClock
+import android.widget.RemoteViews
+
+/**
+ * ווידג'טים בסגנון זכוכית נוזלית: שעון חי, סוללה ונגן.
+ * מתעדכנים מהשירות של קיצורים (סוללה ומוזיקה), רק כשיש ווידג'ט כזה על המסך.
+ */
+object GlassWidgets {
+    private var battery: BroadcastReceiver? = null
+    private var sessions: MediaSessionManager.OnActiveSessionsChangedListener? = null
+    private var controller: MediaController? = null
+    private val cb = object : MediaController.Callback() {
+        override fun onMetadataChanged(metadata: MediaMetadata?) = music()
+        override fun onPlaybackStateChanged(state: PlaybackState?) = music()
+        override fun onSessionDestroyed() = music()
+    }
+    private var ctx: Context? = null
+    private var lastBattery = ""
+
+    fun has(c: Context, cls: Class<*>): Boolean = runCatching {
+        AppWidgetManager.getInstance(c).getAppWidgetIds(ComponentName(c, cls)).isNotEmpty()
+    }.getOrDefault(false)
+
+    fun update(c: Context, cls: Class<*>, views: (Context) -> RemoteViews) {
+        val mgr = AppWidgetManager.getInstance(c) ?: return
+        val ids = runCatching { mgr.getAppWidgetIds(ComponentName(c, cls)) }.getOrNull() ?: return
+        if (ids.isEmpty()) return
+        val v = runCatching { views(c) }.getOrNull() ?: return
+        ids.forEach { runCatching { mgr.updateAppWidget(it, v) } }
+    }
+
+    /** השירות עלה: מאזינים לסוללה ולמוזיקה */
+    fun attach(c: Context) {
+        detach()
+        ctx = c
+        val b = object : BroadcastReceiver() {
+            override fun onReceive(x: Context, i: Intent) {
+                if (!has(x, GlassBatteryWidget::class.java)) return
+                val info = Battery.read(x, i)
+                val key = "${info.percent}/${info.charging}/${info.full}"
+                if (key == lastBattery) return
+                lastBattery = key
+                update(x, GlassBatteryWidget::class.java) { GlassBatteryWidget.views(it, info) }
+            }
+        }
+        battery = b
+        runCatching { c.registerReceiver(b, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }
+        runCatching {
+            val msm = c.getSystemService(MediaSessionManager::class.java) ?: return@runCatching
+            val l = MediaSessionManager.OnActiveSessionsChangedListener { list -> watch(list?.firstOrNull()) }
+            sessions = l
+            val comp = ComponentName(c, ReplyListener::class.java)
+            msm.addOnActiveSessionsChangedListener(l, comp)
+            watch(msm.getActiveSessions(comp).firstOrNull())
+        }
+    }
+
+    fun detach() {
+        val c = ctx
+        battery?.let { r -> runCatching { c?.unregisterReceiver(r) } }
+        battery = null
+        sessions?.let { l -> runCatching { c?.getSystemService(MediaSessionManager::class.java)?.removeOnActiveSessionsChangedListener(l) } }
+        sessions = null
+        runCatching { controller?.unregisterCallback(cb) }
+        controller = null
+        ctx = null
+    }
+
+    private fun watch(c: MediaController?) {
+        if (controller?.sessionToken == c?.sessionToken && c != null) return
+        runCatching { controller?.unregisterCallback(cb) }
+        controller = c
+        runCatching { c?.registerCallback(cb, ThemeFx.main) }
+        music()
+    }
+
+    private fun music() {
+        val c = ctx ?: return
+        if (!has(c, GlassMusicWidget::class.java)) return
+        update(c, GlassMusicWidget::class.java) { GlassMusicWidget.views(it, controller) }
+    }
+
+    /** הנגן הפעיל עכשיו (גם כשהשירות לא מחובר כרגע) */
+    fun current(c: Context): MediaController? = controller ?: runCatching {
+        c.getSystemService(MediaSessionManager::class.java)
+            ?.getActiveSessions(ComponentName(c, ReplyListener::class.java))?.firstOrNull()
+    }.getOrNull()
+
+    fun pin(c: Context, cls: Class<*>) = ThemeWidgets.pin(c, cls)
+}
+
+/** שעון זכוכית: השעה והשניות זזות לבד (שעון חי של אנדרואיד), נגיעה פותחת את השעון */
+class GlassClockWidget : AppWidgetProvider() {
+    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
+        val v = views(ctx)
+        ids.forEach { mgr.updateAppWidget(it, v) }
+    }
+
+    companion object {
+        fun views(ctx: Context): RemoteViews {
+            val v = RemoteViews(ctx.packageName, R.layout.widget_glass_clock)
+            val open = Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            v.setOnClickPendingIntent(
+                R.id.gc_root,
+                PendingIntent.getActivity(ctx, 410, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+            )
+            return v
+        }
+    }
+}
+
+/** סוללה זכוכית: אחוזים, פס והאם בטעינה */
+class GlassBatteryWidget : AppWidgetProvider() {
+    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
+        val v = views(ctx, Battery.read(ctx, null))
+        ids.forEach { mgr.updateAppWidget(it, v) }
+    }
+
+    companion object {
+        fun views(ctx: Context, b: BatteryInfo): RemoteViews {
+            val v = RemoteViews(ctx.packageName, R.layout.widget_glass_battery)
+            v.setTextViewText(R.id.gb_pct, "${b.percent}%")
+            v.setProgressBar(R.id.gb_bar, 100, b.percent, false)
+            v.setTextViewText(R.id.gb_icon, if (b.charging) "⚡" else if (b.percent <= 15) "🪫" else "🔋")
+            val state = when {
+                b.full -> "מלאה"
+                b.charging -> listOfNotNull("בטעינה", b.plug.takeIf { it.isNotBlank() }, b.minutesToFull?.let { "עוד ${it / 60}:${"%02d".format(it % 60)} עד מלאה" }).joinToString(" · ")
+                b.percent <= 15 -> "סוללה חלשה"
+                else -> "לא בטעינה"
+            }
+            v.setTextViewText(R.id.gb_state, state)
+            val open = Intent(Intent.ACTION_POWER_USAGE_SUMMARY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            v.setOnClickPendingIntent(
+                R.id.gb_root,
+                PendingIntent.getActivity(ctx, 420, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+            )
+            return v
+        }
+    }
+}
+
+/** נגן זכוכית: תמונת השיר, השם והזמר, וכפתורים קודם / נגן / הבא */
+class GlassMusicWidget : AppWidgetProvider() {
+    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
+        val v = views(ctx, GlassWidgets.current(ctx))
+        ids.forEach { mgr.updateAppWidget(it, v) }
+    }
+
+    override fun onReceive(ctx: Context, intent: Intent) {
+        super.onReceive(ctx, intent)
+        val c = GlassWidgets.current(ctx) ?: return
+        val t = c.transportControls
+        when (intent.action) {
+            ACT_PREV -> t.skipToPrevious()
+            ACT_NEXT -> t.skipToNext()
+            ACT_PLAY -> if (c.playbackState?.state == PlaybackState.STATE_PLAYING) t.pause() else t.play()
+            else -> return
+        }
+        ThemeFx.main.postDelayed({ GlassWidgets.update(ctx, GlassMusicWidget::class.java) { views(it, GlassWidgets.current(it)) } }, 400)
+    }
+
+    companion object {
+        private const val ACT_PREV = "com.kitzurim.app.GM_PREV"
+        private const val ACT_PLAY = "com.kitzurim.app.GM_PLAY"
+        private const val ACT_NEXT = "com.kitzurim.app.GM_NEXT"
+
+        private fun btn(ctx: Context, action: String, code: Int) = PendingIntent.getBroadcast(
+            ctx, code, Intent(ctx, GlassMusicWidget::class.java).setAction(action),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        /** תמונה בפינות מעוגלות (בווידג'ט אי אפשר לעגל תמונה אחרת) */
+        private fun rounded(src: Bitmap, px: Int): Bitmap? = runCatching {
+            val s = if (src.config == Bitmap.Config.HARDWARE) src.copy(Bitmap.Config.ARGB_8888, false) else src
+            val sc = Bitmap.createScaledBitmap(s, px, px, true)
+            val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = BitmapShader(sc, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+            Canvas(out).drawRoundRect(RectF(0f, 0f, px.toFloat(), px.toFloat()), px * 0.22f, px * 0.22f, p)
+            out
+        }.getOrNull()
+
+        fun views(ctx: Context, c: MediaController?): RemoteViews {
+            val v = RemoteViews(ctx.packageName, R.layout.widget_glass_music)
+            val md = c?.metadata
+            val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
+            v.setTextViewText(R.id.gm_title, title ?: "שום דבר לא מתנגן")
+            v.setTextViewText(R.id.gm_artist, md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "")
+            val playing = c?.playbackState?.state == PlaybackState.STATE_PLAYING
+            v.setTextViewText(R.id.gm_play, if (playing) "⏸" else "▶")
+            val px = (56 * ctx.resources.displayMetrics.density).toInt().coerceAtMost(200)
+            val art = (md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART))?.let { rounded(it, px) }
+            if (art != null) v.setImageViewBitmap(R.id.gm_art, art) else v.setImageViewResource(R.id.gm_art, R.drawable.widget_glass_btn)
+            v.setOnClickPendingIntent(R.id.gm_prev, btn(ctx, ACT_PREV, 431))
+            v.setOnClickPendingIntent(R.id.gm_play, btn(ctx, ACT_PLAY, 432))
+            v.setOnClickPendingIntent(R.id.gm_next, btn(ctx, ACT_NEXT, 433))
+            // נגיעה בתמונה: פותחת את אפליקציית המוזיקה
+            val launch = c?.packageName?.let { ctx.packageManager.getLaunchIntentForPackage(it) }?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (launch != null) v.setOnClickPendingIntent(
+                R.id.gm_art,
+                PendingIntent.getActivity(ctx, 434, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+            )
+            return v
+        }
+    }
+}

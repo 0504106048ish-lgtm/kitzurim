@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ווידג'ט זכוכית: הנגן, עם תמונת השיר וכפתורים -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/gm_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:layoutDirection="rtl"
+    android:background="@drawable/widget_glass"
+    android:padding="12dp">
+    <ImageView android:id="@+id/gm_art" android:layout_width="56dp" android:layout_height="56dp" android:scaleType="centerCrop" android:src="@drawable/widget_glass_btn" />
+    <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginStart="10dp">
+        <TextView android:id="@+id/gm_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="שום דבר לא מתנגן" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:gravity="right" />
+        <TextView android:id="@+id/gm_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="" android:textColor="#CCFFFFFF" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" android:gravity="right" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layoutDirection="ltr" android:gravity="center" android:layout_marginTop="6dp">
+            <TextView android:id="@+id/gm_prev" android:layout_width="34dp" android:layout_height="34dp" android:gravity="center" android:text="⏮" android:textColor="#FFFFFFFF" android:textSize="15sp" android:background="@drawable/widget_glass_btn" />
+            <TextView android:id="@+id/gm_play" android:layout_width="40dp" android:layout_height="40dp" android:layout_marginStart="12dp" android:layout_marginEnd="12dp" android:gravity="center" android:text="▶" android:textColor="#FFFFFFFF" android:textSize="17sp" android:background="@drawable/widget_glass_btn" />
+            <TextView android:id="@+id/gm_next" android:layout_width="34dp" android:layout_height="34dp" android:gravity="center" android:text="⏭" android:textColor="#FFFFFFFF" android:textSize="15sp" android:background="@drawable/widget_glass_btn" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

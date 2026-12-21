@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ווידג'ט זכוכית: שעון חי עם שניות, ותאריך -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/gc_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:layoutDirection="rtl"
+    android:background="@drawable/widget_glass"
+    android:padding="12dp">
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:layoutDirection="ltr" android:gravity="bottom">
+        <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content" android:format12Hour="HH:mm" android:format24Hour="HH:mm" android:textColor="#FFFFFFFF" android:textSize="46sp" android:includeFontPadding="false" android:fontFamily="sans-serif-light" android:shadowColor="#66000000" android:shadowRadius="6" />
+        <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content" android:format12Hour="ss" android:format24Hour="ss" android:textColor="#BBFFFFFF" android:textSize="16sp" android:layout_marginStart="4dp" android:layout_marginBottom="6dp" />
+    </LinearLayout>
+    <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content" android:format12Hour="EEEE, d בMMMM" android:format24Hour="EEEE, d בMMMM" android:textColor="#DDFFFFFF" android:textSize="13sp" android:shadowColor="#66000000" android:shadowRadius="4" />
+</LinearLayout>

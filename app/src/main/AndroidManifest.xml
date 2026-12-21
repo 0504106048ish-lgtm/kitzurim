@@ -325,6 +325,42 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/badges_widget" />
         </receiver>
+        <!-- ערכות נושא: ווידג׳ט שעון זכוכית -->
+        <receiver
+            android:name=".GlassClockWidget"
+            android:exported="true"
+            android:label="@string/glass_clock_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glass_clock_widget" />
+        </receiver>
+        <!-- ערכות נושא: ווידג׳ט סוללה זכוכית -->
+        <receiver
+            android:name=".GlassBatteryWidget"
+            android:exported="true"
+            android:label="@string/glass_battery_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glass_battery_widget" />
+        </receiver>
+        <!-- ערכות נושא: ווידג׳ט נגן זכוכית -->
+        <receiver
+            android:name=".GlassMusicWidget"
+            android:exported="true"
+            android:label="@string/glass_music_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glass_music_widget" />
+        </receiver>
         <!-- ערכות נושא: הטפט החי של קיצורים -->
         <service
             android:name=".KitzWallpaper"

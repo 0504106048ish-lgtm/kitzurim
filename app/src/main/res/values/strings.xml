@@ -9,4 +9,10 @@
     <string name="wx_widget_label">מזג אוויר</string>
     <string name="badges_widget_desc">כמה התראות יש בכל אפליקציה</string>
     <string name="badges_widget_label">התראות</string>
+    <string name="glass_clock_label">שעון זכוכית</string>
+    <string name="glass_clock_desc">שעון חי עם שניות ותאריך, בסגנון זכוכית נוזלית</string>
+    <string name="glass_battery_label">סוללה זכוכית</string>
+    <string name="glass_battery_desc">כמה סוללה נשארה והאם בטעינה, בסגנון זכוכית נוזלית</string>
+    <string name="glass_music_label">נגן זכוכית</string>
+    <string name="glass_music_desc">השיר שמתנגן עם כפתורים, בסגנון זכוכית נוזלית</string>
 </resources>

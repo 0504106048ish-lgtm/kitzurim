@@ -50,10 +50,14 @@ object ThemeFx {
             )
         }
         main.post { runCatching { updateLock() } }
+        // ווידג׳טי הזכוכית: סוללה ומוזיקה מתעדכנים מכאן
+        runCatching { GlassWidgets.attach(s) }
     }
 
     fun detach() {
         val s = service
+        runCatching { GlassWidgets.detach() }
+        runCatching { QsStar.stop() }
         receiver?.let { r -> runCatching { s?.unregisterReceiver(r) } }
         receiver = null
         runCatching { GlassNotif.hide(true) }

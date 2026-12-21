@@ -172,6 +172,25 @@ fun ThemesPage(onChanged: () -> Unit) {
                 if (!BadgesWidget.pin(ctx)) Actions.toast(ctx, "מוסיפים מרשימת הווידג׳טים של מסך הבית")
             }) { Text("להוסיף") }
         }
+        Text("💧 זכוכית נוזלית", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("🕐 שעון חי עם שניות ותאריך", Modifier.weight(1f))
+            TextButton(onClick = {
+                if (!GlassWidgets.pin(ctx, GlassClockWidget::class.java)) Actions.toast(ctx, "מוסיפים מרשימת הווידג׳טים של מסך הבית")
+            }) { Text("להוסיף") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("🔋 סוללה", Modifier.weight(1f))
+            TextButton(onClick = {
+                if (!GlassWidgets.pin(ctx, GlassBatteryWidget::class.java)) Actions.toast(ctx, "מוסיפים מרשימת הווידג׳טים של מסך הבית")
+            }) { Text("להוסיף") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("🎵 נגן עם כפתורים", Modifier.weight(1f))
+            TextButton(onClick = {
+                if (!GlassWidgets.pin(ctx, GlassMusicWidget::class.java)) Actions.toast(ctx, "מוסיפים מרשימת הווידג׳טים של מסך הבית")
+            }) { Text("להוסיף") }
+        }
     }
 
     // ---------- התראות ----------
@@ -261,6 +280,20 @@ fun ThemesPage(onChanged: () -> Unit) {
             QsSlider("מהירות", ThemePrefs.QS_SPEED, 1f, 0.3f..2.5f)
             Line("🌌 אור שזז ברקע", ThemePrefs.bool(ctx, ThemePrefs.QS_MOTION)) { flip(ThemePrefs.QS_MOTION, it) }
             Hint("אם כפתור לא קיבל אפקט: ב\"מה קרה היום\" כתוב מה נמצא בפאנל.")
+        }
+        // הפאנל האמיתי דרך QuickStar (Good Lock של סמסונג), בצבעים ובסגנון שבחרת
+        Text("🎨 הפאנל האמיתי (QuickStar)", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+        Hint(if (QsStar.installed(ctx)) "קיצורים מכינה תמונות בסגנון ובצבע שבחרת, נכנסת לעריכת הפאנל ולוחצת בשבילך: לוח הכפתורים, הבהירות, הנגן ועוצמת הקול מקבלים את התמונות. בלי לגעת במסך עד שזה נגמר. מה שקרה נכתב ב\"מה קרה היום\"."
+             else "צריך את QuickStar (אפליקציה חינמית של סמסונג בתוך Good Lock). לחיצה פותחת את החנות. אחרי ההתקנה: לפתוח את QuickStar ולהדליק אותו.")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = {
+                val err = QsStar.start(ctx)
+                if (err != null) Actions.toast(ctx, err)
+            }) { Text(if (QsStar.installed(ctx)) "✨ להחיל על הפאנל" else "⬇️ להתקין QuickStar") }
+            TextButton(onClick = {
+                val n = QsStar.saveAll(ctx)
+                Actions.toast(ctx, if (n > 0) "נשמרו $n תמונות בגלריה (תיקייה Kitzurim)" else "לא הצלחתי לשמור")
+            }) { Text("🖼️ לשמור את התמונות בגלריה") }
         }
     }
 
