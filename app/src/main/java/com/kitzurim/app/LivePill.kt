@@ -2850,16 +2850,45 @@ object LivePill {
             }
         }
         if (spring) {
-            // בגודל המלא מיד, מוקטן לנקודה על החור, וגדל עם קפיצה גמישה ומורגשת
+            // טיפה שנמתחת: נקודה בגודל החור יוצאת ממנו, נמתחת כמו טיפת מים, נופלת לגודל המלא ומתנדנדת קצת.
+            // הכרטיס, השורה העליונה, והנגן עצמו (תמונה, פס השיר, כפתורים) זזים יחד כגוש אחד מאותה נקודה,
+            // כך שהכפתורים נפתחים מבפנים ולא מופיעים לבד אחרי הכרטיס
             val slp = b.layoutParams
             slp.width = targetW; slp.height = targetH; b.layoutParams = slp
             b.translationY = 0f
-            b.pivotX = targetW / 2f
-            b.pivotY = h / 2f
             b.alpha = 1f
-            b.scaleX = 0.12f; b.scaleY = 0.12f
-            b.animate().scaleX(1f).scaleY(1f).setDuration(420).setStartDelay(lensWait)
-                .setInterpolator(OvershootInterpolator(2.2f)).start()
+            val dot = max(hole * 0.6f, 8 * d)
+            val sx0 = (dot / targetW).coerceIn(0.02f, 1f)
+            val sy0 = (dot / targetH).coerceIn(0.02f, 1f)
+            val group = listOfNotNull<View>(b, p, extra)
+            val fall = 18 * d
+            extra?.alpha = 0f
+            dropScale(group, b, h, sx0, sy0)
+            ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 480
+                startDelay = lensWait
+                interpolator = LinearInterpolator()
+                addUpdateListener {
+                    if (bg !== b) { cancel(); return@addUpdateListener }
+                    val f = it.animatedValue as Float
+                    val e = 1f - (1f - f) * (1f - f)
+                    val sx = keys(e, floatArrayOf(0f, 0.2f, 0.7f, 0.85f, 1f), floatArrayOf(sx0, sx0 * 2f, 1.04f, 0.99f, 1f))
+                    val sy = keys(e, floatArrayOf(0f, 0.2f, 0.7f, 0.85f, 1f), floatArrayOf(sy0, sy0 * 3.2f, 0.9f, 1.02f, 1f))
+                    dropScale(group, b, h, sx, sy)
+                    // התוכן גולש למטה בתוך הטיפה ומופיע
+                    val k = ((f - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                    extra?.alpha = k
+                    extra?.translationY = -fall * (1f - k) * (1f - k)
+                }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        if (bg !== b) return
+                        dropScale(group, b, h, 1f, 1f)
+                        extra?.alpha = 1f; extra?.translationY = 0f
+                    }
+                })
+                start()
+            }
         }
         // מתיחה אלסטית: קודם לצדדים, ואם צריך גם למטה, ועוצרת עם קפיצה קטנה ועדינה
         if (!spring) ValueAnimator.ofFloat(0f, 1f).apply {
@@ -2927,7 +2956,7 @@ object LivePill {
             right.animate().alpha(1f).setStartDelay(textDelay * dl + dropMs).setDuration(180 * dl).start()
         }
         body?.animate()?.alpha(1f)?.setStartDelay(340 + lensWait)?.setDuration(180)?.start()
-        extra?.animate()?.alpha(1f)?.setStartDelay((if (fast) 200L else 360L) + lensWait)?.setDuration(160)?.start()
+        if (!spring) extra?.animate()?.alpha(1f)?.setStartDelay((if (fast) 200L else 360L) + lensWait)?.setDuration(160)?.start()
         this.extra = extra
         if (quiet) {
             // מסך נעול: מציגים מיד, בלי לחכות לאנימציה
@@ -2972,22 +3001,39 @@ object LivePill {
         kind = null
         if (wasPlayer) p.animate().alpha(0f).setDuration(120).start()
         if (wasPlayer) {
-            // הנגן ("קפיץ"): נמעך לרגע, ואז מתכווץ לנקודה על החור ונבלע בו
+            // הנגן: ההפך מהפתיחה. התוכן נאסף למעלה בתוך הטיפה, והכל יחד (הכרטיס, הכפתורים, פס השיר)
+            // נמעך קצת, נאסף לטיפה ונבלע בחור. שום דבר לא נשאר מאחור בלי הכרטיס
             outline?.animate()?.alpha(0f)?.setDuration(80)?.start()
             outline = null
-            extra?.animate()?.alpha(0f)?.setDuration(80)?.start()
             main.removeCallbacks(playerTick)
-            b.animate().cancel()
-            b.pivotX = b.width / 2f
-            b.pivotY = (p.height.takeIf { it > 0 } ?: b.height) / 2f
-            b.animate().scaleX(1.04f).scaleY(0.94f).setDuration(110)
-                .setInterpolator(android.view.animation.DecelerateInterpolator())
-                .withEndAction {
-                    if (pill !== p) return@withEndAction
-                    b.animate().scaleX(0.1f).scaleY(0.1f).alpha(0f).setDuration(230)
-                        .setInterpolator(AccelerateInterpolator(1.6f)).start()
-                }.start()
-            main.postDelayed({ if (pill === p) removeNow() }, 380)
+            val ex = extra
+            val group = listOfNotNull<View>(b, p, ex)
+            group.forEach { it.animate().cancel() }
+            val h = p.height.takeIf { it > 0 } ?: b.height
+            val d = p.resources.displayMetrics.density
+            val dot = 8 * d
+            val sx0 = (dot / b.width.coerceAtLeast(1)).coerceIn(0.02f, 1f)
+            val sy0 = (dot / b.height.coerceAtLeast(1)).coerceIn(0.02f, 1f)
+            val rise = 16 * d
+            ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 330
+                interpolator = LinearInterpolator()
+                addUpdateListener {
+                    if (pill !== p) { cancel(); return@addUpdateListener }
+                    val f = it.animatedValue as Float
+                    val e = f * f
+                    val sx = keys(e, floatArrayOf(0f, 0.3f, 0.8f, 1f), floatArrayOf(1f, 1.03f, sx0 * 2f, sx0))
+                    val sy = keys(e, floatArrayOf(0f, 0.3f, 0.8f, 1f), floatArrayOf(1f, 0.9f, sy0 * 3.2f, sy0))
+                    dropScale(group, b, h, sx, sy)
+                    val k = (f / 0.45f).coerceIn(0f, 1f)
+                    ex?.alpha = 1f - k
+                    ex?.translationY = -rise * k
+                    p.alpha = 1f - k
+                    b.alpha = if (f > 0.85f) (1f - f) / 0.15f else 1f
+                }
+                start()
+            }
+            main.postDelayed({ if (pill === p) removeNow() }, 360)
             return
         }
         outline?.animate()?.alpha(0f)?.setDuration(100)?.start()
@@ -3030,6 +3076,27 @@ object LivePill {
             start()
         }
         main.postDelayed({ if (pill === p) removeNow() }, 430)
+    }
+
+    /** מכווץ / מותח כמה חלונות יחד מאותה נקודה (מרכז החור), כאילו הם גוש אחד */
+    private fun dropScale(views: List<View>, anchor: View, h: Int, sx: Float, sy: Float) {
+        val py = anchor.top + h / 2f
+        views.forEach { v ->
+            v.pivotX = v.width / 2f
+            v.pivotY = py - v.top
+            v.scaleX = sx
+            v.scaleY = sy
+        }
+    }
+
+    /** ערך בין נקודות (קו ישר בין כל שתיים) */
+    private fun keys(f: Float, at: FloatArray, v: FloatArray): Float {
+        if (f <= at[0]) return v[0]
+        for (i in 1 until at.size) if (f <= at[i]) {
+            val t = (f - at[i - 1]) / (at[i] - at[i - 1])
+            return v[i - 1] + (v[i] - v[i - 1]) * t
+        }
+        return v.last()
     }
 
     private fun removeNow() {
