@@ -1935,7 +1935,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                                         .padding(start = 10.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(if (showAll) "הסתר" else "הצג את כל השיחות", color = blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(if (showAll) "הסתר" else if (hist.size == 3) "עוד שיחה אחת" else "עוד ${hist.size - 2} שיחות", color = blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     androidx.compose.foundation.Image(
                                         androidx.compose.ui.graphics.vector.rememberVectorPainter(DialIcons.chevron), null,
                                         Modifier.padding(start = 4.dp).size(14.dp).graphicsLayer { rotationZ = turn },
