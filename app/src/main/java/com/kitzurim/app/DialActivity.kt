@@ -1918,18 +1918,35 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                                 }
                             }
                         }
+                        // שורה רחבה מתחת לשיחות: פותחת את כולן (וסוגרת חזרה)
+                        if (hist.size > 2) {
+                            val turn by androidx.compose.animation.core.animateFloatAsState(if (showAll) 180f else 0f, label = "chev")
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF185FA5).copy(alpha = if (dialLight) 0.07f else 0.18f))
+                                    .clickable { showAll = !showAll }
+                                    .padding(vertical = 7.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val blue = if (dialLight) Color(0xFF185FA5) else Color(0xFF7CB6F0)
+                                Text(if (showAll) "הסתר" else "הצג את כל השיחות", color = blue, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                androidx.compose.foundation.Image(
+                                    androidx.compose.ui.graphics.vector.rememberVectorPainter(DialIcons.chevron), null,
+                                    Modifier.padding(start = 4.dp).size(15.dp).graphicsLayer { rotationZ = turn },
+                                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(blue),
+                                )
+                            }
+                        }
                         val digits = e.number.filter { it.isDigit() }.takeLast(9)
                         val week = if (digits.isEmpty()) 0 else recents.count {
                             it.date > weekAgo && it.number.filter { c -> c.isDigit() }.takeLast(9) == digits
                         }
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 2.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (hist.size > 2) Text(
-                                if (showAll) "פחות ⌃" else if (hist.size == 3) "עוד שיחה ⌄" else "עוד ${hist.size - 2} שיחות ⌄",
-                                color = Color(0xFF1E9E6A),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { showAll = !showAll }.padding(horizontal = 4.dp, vertical = 3.dp),
-                            ) else if (week > 0) Text("$week שיחות השבוע", color = Muted, fontSize = 12.sp)
+                            if (week > 0) Text("$week שיחות השבוע", color = Muted, fontSize = 12.sp)
                             Spacer(Modifier.weight(1f))
                             // שם שזוהה ולא נכון: מוחקים אותו (ולא יחזור לאותו מספר)
                             if (e.number.isNotBlank() && CallerId.nameFor(ctx, e.number) == e.name) {
@@ -2070,6 +2087,7 @@ private object DialIcons {
     val contact = lineIcon("M12 4a3.8 3.8 0 1 1 0 7.6a3.8 3.8 0 1 1 0 -7.6z M4.5 20.5a7.5 7.5 0 0 1 15 0")
     val trash = lineIcon("M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1 -13 M10 11v6 M14 11v6")
     val x = lineIcon("M6 6l12 12 M18 6L6 18")
+    val chevron = lineIcon("M6 9l6 6 6 -6", stroke = 2.2f)
 }
 
 /** קישור קטן עם סמל (שם לא נכון / מחיקה) בתחתית הכרטיס */
