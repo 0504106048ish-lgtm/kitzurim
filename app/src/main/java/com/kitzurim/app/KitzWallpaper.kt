@@ -276,7 +276,7 @@ class KitzWallpaper : WallpaperService() {
             setTouchEventsEnabled(false)
             if (!isPreview) {
                 GlassBubble.listen(this@KitzWallpaper, prefsL)
-                GlassBubble.liveListener = liveL
+                GlassBubble.liveListeners.add(liveL)
                 runCatching {
                     registerReceiver(lockR, android.content.IntentFilter().apply {
                         addAction(android.content.Intent.ACTION_SCREEN_ON); addAction(android.content.Intent.ACTION_SCREEN_OFF); addAction(android.content.Intent.ACTION_USER_PRESENT)
@@ -320,7 +320,7 @@ class KitzWallpaper : WallpaperService() {
         override fun onDestroy() {
             if (!isPreview) {
                 GlassBubble.unlisten(this@KitzWallpaper, prefsL)
-                if (GlassBubble.liveListener === liveL) GlassBubble.liveListener = null
+                GlassBubble.liveListeners.remove(liveL)
                 if (lockOn) { runCatching { unregisterReceiver(lockR) }; lockOn = false }
                 handler.postDelayed({ GlassWidgets.refreshAll(applicationContext) }, 1500)
             }

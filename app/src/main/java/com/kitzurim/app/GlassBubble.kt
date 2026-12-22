@@ -51,13 +51,14 @@ object GlassBubble {
     @Volatile var live: Rect? = null
     /** שירות הנגישות כבר מצא את הנגן לפחות פעם אחת: מעכשיו הבועה הולכת לפיו (ולא לפי הדפים) */
     @Volatile var liveKnown = false
-    var liveListener: (() -> Unit)? = null
+    /** כל הטפטים החיים שמציירים עכשיו (סמסונג יכולה להריץ שניים: מסך הבית ומסך הנעילה) */
+    val liveListeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
     private var home: String? = null
     private var lastLook = 0L
 
     /** אירוע מהמסך: אם זה מסך הבית, מחפשים איפה הנגן עכשיו */
     fun onEvent(s: android.accessibilityservice.AccessibilityService, e: android.view.accessibility.AccessibilityEvent) {
-        if (!on(s) || liveListener == null) return
+        if (!on(s) || liveListeners.isEmpty()) return
         val pkg = e.packageName?.toString() ?: return
         val h = home ?: runCatching {
             s.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
@@ -111,7 +112,7 @@ object GlassBubble {
             if (found != null) break
         }
         if (found == null && roots.isNotEmpty()) how = "לא נמצא"
-        if (how != lastHow) { lastHow = how; runCatching { ActivityLog.add(s, "🫧", "בועה: הנגן במסך הבית - $how") } }
+        if (how != lastHow) { lastHow = how; runCatching { ActivityLog.add(s, "🫧", "בועה: הנגן במסך הבית - $how" + (found?.let { " (${it.left},${it.top} ${it.width()}x${it.height()})" } ?: "")) } }
         set(found)
     }
 
@@ -141,7 +142,7 @@ object GlassBubble {
         if (r != null) liveKnown = true
         if (r == live) return
         live = r
-        liveListener?.invoke()
+        liveListeners.forEach { it() }
     }
 
     /** באיזה דף היה הווידג'ט כשנגעו בו */
