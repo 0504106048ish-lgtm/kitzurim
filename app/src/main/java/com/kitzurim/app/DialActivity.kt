@@ -1730,12 +1730,21 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                         .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, G.copy(alpha = 0.45f), Color.Transparent))),
                 )
             }
+            // כרטיס פתוח: לבן ומורם (צל כחלחל, קצת גדול יותר), ושאר השורות מתעמעמות קצת
+            val dimA by androidx.compose.animation.core.animateFloatAsState(
+                if (open != null && !selecting && !isOpen) 0.55f else 1f, androidx.compose.animation.core.tween(220), label = "dim",
+            )
+            val lift by androidx.compose.animation.core.animateFloatAsState(
+                if (isOpen) 1f else 0f, androidx.compose.animation.core.tween(260), label = "lift",
+            )
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 2.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (isOpen) DFg.copy(alpha = 0.06f) else Color.Transparent),
+                    .padding(vertical = (2f + 6f * lift).dp)
+                    .graphicsLayer { alpha = dimA; scaleX = 1f + 0.02f * lift; scaleY = 1f + 0.02f * lift }
+                    .shadow((14f * lift).dp, RoundedCornerShape(20.dp), clip = false, ambientColor = Color(0xFF185FA5), spotColor = Color(0xFF185FA5))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(if (isOpen) (if (dialLight) Color.White else Color(0xFF232937)) else Color.Transparent),
             ) {
                 // הקשה לא מחייגת: פותחת מתחת חלון קטן עם פעולות
                 Row(
@@ -1834,7 +1843,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                         }
                     }
                     // כפתור התקשרות כחול (כמו הסמל של קיצורים) במקום החץ. לחיצה על השורה עדיין פותחת את החלון
-                    if (!selecting && e.number.isNotBlank()) Box(
+                    if (!selecting && !isOpen && e.number.isNotBlank()) Box(
                         Modifier
                             .size(40.dp)
                             .clip(RoundedCornerShape(13.dp))
@@ -1862,48 +1871,50 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                         androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)),
                 ) {
                     Column(Modifier.onSizeChanged { panelH[key] = it.height }.padding(start = 10.dp, end = 10.dp, bottom = 12.dp)) {
-                        ContactActions(e.number, onCall)
-                        // השיחות האחרונות איתו: כפתור שפותח רשימה קטנה בתוך החלון
+                        // חיוג: כפתור כחול לכל הרוחב
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(Color(0xFF185FA5))
+                                .clickable { onCall(e.number) },
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_k_call), null, tint = Color.White, modifier = Modifier.size(17.dp))
+                            Text("חיוג", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 7.dp))
+                        }
+                        SmallActions(e.number)
+                        // השיחות האחרונות איתו: שתיים פתוחות מיד, "עוד" פותח את השאר
                         val hist = remember(e.number) { PhoneBook.withNumber(ctx, e.number) }
-                        var showHist by remember(e.number) { mutableStateOf(false) }
-                        if (hist.isNotEmpty()) {
-                            Text(
-                                "🕘 השיחות האחרונות איתו (${hist.size})" + if (showHist) "  ⌃" else "",
-                                color = G,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 10.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(G.copy(alpha = 0.14f))
-                                    .clickable { showHist = !showHist }
-                                    .padding(vertical = 9.dp),
-                            )
-                            androidx.compose.animation.AnimatedVisibility(showHist) {
-                                Column(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 8.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(DChip)
-                                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                                ) {
-                                    hist.forEach { (type, date, dur) ->
-                                        val (label, col) = when (type) {
-                                            CallLog.Calls.INCOMING_TYPE -> "↙ נכנסת" to G
-                                            CallLog.Calls.OUTGOING_TYPE -> "↗ יוצאת" to Color(0xFF4FB3FF)
-                                            CallLog.Calls.MISSED_TYPE -> "✕ לא נענתה" to Red
-                                            CallLog.Calls.REJECTED_TYPE -> "✕ נדחתה" to Red
-                                            else -> "📞 שיחה" to Muted
-                                        }
-                                        val len = if (dur <= 0) "" else if (dur < 60) " · $dur שנ׳" else " · ${dur / 60} דק׳"
-                                        Row(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
-                                            Text(label + len, color = col, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                                            Text("${dayLabel(date)} ${timeFmt.format(Date(date))}", color = Muted, fontSize = 13.sp)
-                                        }
-                                    }
+                        var showAll by remember(e.number) { mutableStateOf(false) }
+                        if (hist.isNotEmpty()) Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(DFg.copy(alpha = if (dialLight) 0.04f else 0.06f))
+                                .animateContentSize()
+                                .padding(horizontal = 10.dp, vertical = 2.dp),
+                        ) {
+                            (if (showAll) hist else hist.take(2)).forEachIndexed { i, (type, date, dur) ->
+                                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(DFg.copy(alpha = 0.06f)))
+                                val k = callKind(type)
+                                val len = if (dur <= 0) "" else if (dur < 60) " · $dur שנ׳" else " · ${dur / 60} דק׳"
+                                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (k != null) Row(
+                                        Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(k.third.copy(alpha = 0.15f))
+                                            .padding(horizontal = 8.dp, vertical = 1.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(k.second), null, tint = k.third, modifier = Modifier.size(12.dp))
+                                        Text(k.first + len, color = k.third, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
+                                    } else Text("שיחה" + len, color = Muted, fontSize = 12.sp)
+                                    Spacer(Modifier.weight(1f))
+                                    Text("${dayLabel(date)} ${timeFmt.format(Date(date))}", color = Muted, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -1911,41 +1922,33 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                         val week = if (digits.isEmpty()) 0 else recents.count {
                             it.date > weekAgo && it.number.filter { c -> c.isDigit() }.takeLast(9) == digits
                         }
-                        Row(Modifier.fillMaxWidth().padding(top = 10.dp, start = 4.dp, end = 4.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 2.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (hist.size > 2) Text(
+                                if (showAll) "פחות ⌃" else if (hist.size == 3) "עוד שיחה ⌄" else "עוד ${hist.size - 2} שיחות ⌄",
+                                color = Color(0xFF1E9E6A),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { showAll = !showAll }.padding(horizontal = 4.dp, vertical = 3.dp),
+                            ) else if (week > 0) Text("$week שיחות השבוע", color = Muted, fontSize = 12.sp)
                             Spacer(Modifier.weight(1f))
-                            Text(if (week > 0) "$week שיחות השבוע" else "", color = Muted, fontSize = 12.sp)
                             // שם שזוהה ולא נכון: מוחקים אותו (ולא יחזור לאותו מספר)
                             if (e.number.isNotBlank() && CallerId.nameFor(ctx, e.number) == e.name) {
-                                Text(
-                                    "✕ שם לא נכון",
-                                    color = Color(0xFFF5B74F),
-                                    fontSize = 12.sp,
-                                    modifier = Modifier
-                                        .padding(start = 12.dp)
-                                        .clickable {
-                                            CallerId.forget(ctx, e.number)
-                                            open = null
-                                            Actions.toast(ctx, "השם נמחק")
-                                            onChanged()
-                                        },
-                                )
+                                IconLink(DialIcons.x, "שם לא נכון", if (dialLight) Color(0xFFC06A10) else Color(0xFFF5B74F)) {
+                                    CallerId.forget(ctx, e.number)
+                                    open = null
+                                    Actions.toast(ctx, "השם נמחק")
+                                    onChanged()
+                                }
                             }
                             // שיחה מהרשימה (יש לה זמן): אפשר למחוק אותה
                             if (showTime && e.date > 0) {
-                                Text(
-                                    "🗑 מחיקה",
-                                    color = Red,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier
-                                        .padding(start = 12.dp)
-                                        .clickable {
-                                            if (PhoneBook.delete(ctx, e)) {
-                                                open = null
-                                                Actions.toast(ctx, "השיחה נמחקה")
-                                                onChanged()
-                                            }
-                                        },
-                                )
+                                IconLink(DialIcons.trash, "מחיקה", Red) {
+                                    if (PhoneBook.delete(ctx, e)) {
+                                        open = null
+                                        Actions.toast(ctx, "השיחה נמחקה")
+                                        onChanged()
+                                    }
+                                }
                             }
                         }
                     }
@@ -2065,6 +2068,90 @@ private object DialIcons {
     val message = lineIcon("M4.5 5h15a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1 -1.5 1.5H10l-4.5 3.5V17H4.5A1.5 1.5 0 0 1 3 15.5v-9A1.5 1.5 0 0 1 4.5 5z M7.5 10h9 M7.5 13h5.5")
     val copy = lineIcon("M9.5 8.5h9a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1 -1.5 1.5h-9A1.5 1.5 0 0 1 8 19.5V10a1.5 1.5 0 0 1 1.5 -1.5z M5 15.5V4.5A1.5 1.5 0 0 1 6.5 3h9")
     val contact = lineIcon("M12 4a3.8 3.8 0 1 1 0 7.6a3.8 3.8 0 1 1 0 -7.6z M4.5 20.5a7.5 7.5 0 0 1 15 0")
+    val trash = lineIcon("M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1 -13 M10 11v6 M14 11v6")
+    val x = lineIcon("M6 6l12 12 M18 6L6 18")
+}
+
+/** קישור קטן עם סמל (שם לא נכון / מחיקה) בתחתית הכרטיס */
+@Composable
+private fun IconLink(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, color: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.padding(start = 10.dp).clip(RoundedCornerShape(8.dp)).clickable { onClick() }.padding(horizontal = 4.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.graphics.vector.rememberVectorPainter(icon), null, Modifier.size(14.dp),
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(color),
+        )
+        Text(label, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp))
+    }
+}
+
+/** ארבעה כפתורים קטנים בכרטיס הפתוח: הודעה, וואטסאפ, העתקה, איש קשר */
+@Composable
+private fun SmallActions(number: String) {
+    val ctx = LocalContext.current
+    val wa = remember {
+        listOf("com.whatsapp", "com.whatsapp.w4b").firstNotNullOfOrNull { p ->
+            runCatching { ctx.packageManager.getApplicationIcon(p) }.getOrNull()
+        }?.let { d ->
+            runCatching {
+                val b = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
+                d.setBounds(0, 0, 96, 96)
+                d.draw(android.graphics.Canvas(b))
+                b.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
+        SmallAct("הודעה", if (dialLight) Color(0xFF2F6FE0) else Color(0xFF7CC6FF), DialIcons.message) {
+            runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, Uri.parse("smsto:" + number))) }
+        }
+        if (wa != null) SmallAct("וואטסאפ", Color(0xFF25D366), null, {
+            androidx.compose.foundation.Image(wa, null, Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)))
+        }) {
+            val n = Actions.normalizePhone(number)
+            runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://wa.me/$n"))) }
+        }
+        SmallAct("העתקה", if (dialLight) Color(0xFFC06A10) else Color(0xFFFFC56B), DialIcons.copy) {
+            runCatching {
+                ctx.getSystemService(android.content.ClipboardManager::class.java)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("מספר", number))
+            }
+            Actions.toast(ctx, "📋 המספר הועתק")
+        }
+        SmallAct("איש קשר", if (dialLight) Color(0xFF6A3FC4) else Color(0xFFC9A8FF), DialIcons.contact) {
+            runCatching {
+                ctx.startActivity(android.content.Intent(ContactsContract.Intents.SHOW_OR_CREATE_CONTACT, Uri.parse("tel:" + number)))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallAct(
+    label: String,
+    fg: Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector?,
+    content: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { onClick() }.padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Box(
+            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(fg.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (content != null) content()
+            else if (icon != null) androidx.compose.foundation.Image(
+                androidx.compose.ui.graphics.vector.rememberVectorPainter(icon), null, Modifier.size(18.dp),
+                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(fg),
+            )
+        }
+        Text(label, color = DSub, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+    }
 }
 
 /** שורת הפעולות של מספר: חיוג, הודעה, וואטסאפ, העתקה, איש קשר (ברשימה ובתוצאות של המקלדת) */
