@@ -367,14 +367,14 @@ class KitzWallpaper : WallpaperService() {
         override fun onSensorChanged(e: SensorEvent) {
             if (e.sensor.type == Sensor.TYPE_GAME_ROTATION_VECTOR) {
                 SensorManager.getRotationMatrixFromVector(rot, e.values)
-                SensorManager.getOrientation(rot, ori)
-                val pitch = ori[1]
-                val roll = ori[2]
+                // כיוון "למעלה" כפי שהטלפון רואה אותו (לא זוויות: אלה משתגעות כשהטלפון עומד זקוף, וזזות לכיוון אקראי)
+                val roll = -rot[6]
+                val pitch = rot[7]
                 val b = base ?: floatArrayOf(pitch, roll).also { base = it }
                 // כמה מעלות הטית מאז שהמסך נדלק; עד ~20 מעלות לכל צד
                 // הרעד הקטן של היד מסונן, כדי שהיעד עצמו לא יקפוץ
-                tx += (((roll - b[1]) / 0.45f).coerceIn(-1f, 1f) - tx) * 0.3f
-                ty += (((pitch - b[0]) / 0.45f).coerceIn(-1f, 1f) - ty) * 0.3f
+                tx += (((roll - b[1]) / 0.5f).coerceIn(-1f, 1f) - tx) * 0.3f
+                ty += (((pitch - b[0]) / 0.5f).coerceIn(-1f, 1f) - ty) * 0.3f
                 // הטיה איטית לאורך זמן: הבסיס זוחל אחרי הטלפון, כך שהתמונה חוזרת לאמצע
                 b[0] += (pitch - b[0]) * 0.01f
                 b[1] += (roll - b[1]) * 0.01f
@@ -410,7 +410,7 @@ class KitzWallpaper : WallpaperService() {
             if (b == null) {
                 drawGradient(c)
             } else {
-                val zoom = if (mode == Wallpapers.MODE_TILT) 1.06f else 1f
+                val zoom = if (mode == Wallpapers.MODE_TILT) 1.04f else 1f
                 val scale = maxOf(w / b.width.toFloat(), h / b.height.toFloat()) * zoom
                 val dw = b.width * scale
                 val dh = b.height * scale

@@ -95,9 +95,44 @@ object GlassBubble {
                 if (r.right <= 0 || r.left >= sw || r.bottom <= 0 || r.top >= sh) continue
                 if (found == null || (live != null && dist(r, live!!) < dist(found, live!!))) found = r
             }
+            if (found != null) { how = "תיאור"; break }
+        }
+        // המשגר לא מעביר את התיאור: מוצאים את שם השיר (או "שום דבר לא מתנגן"), ועולים ממנו עד המסגרת של הווידג'ט
+        if (found == null) for (root in roots) {
+            val title = runCatching { GlassWidgets.current(s)?.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) }.getOrNull()?.takeIf { it.isNotBlank() }
+            val texts = listOfNotNull(title, "שום דבר לא מתנגן")
+            val nodes = texts.flatMap { t -> runCatching { root.findAccessibilityNodeInfosByText(t) }.getOrNull().orEmpty() }
+            for (n in nodes) {
+                val box = widgetOf(n, sw, sh) ?: continue
+                val r = Rect(); box.getBoundsInScreen(r)
+                if (r.right <= 0 || r.left >= sw || r.bottom <= 0 || r.top >= sh) continue
+                found = r; how = "שם השיר"; break
+            }
             if (found != null) break
         }
+        if (found == null && roots.isNotEmpty()) how = "לא נמצא"
+        if (how != lastHow) { lastHow = how; runCatching { ActivityLog.add(s, "🫧", "בועה: הנגן במסך הבית - $how") } }
         set(found)
+    }
+
+    private var how = ""
+    private var lastHow = ""
+
+    /** עולים מהשם של השיר עד המסגרת של הווידג'ט (המארח של המשגר, או המסגרת שלנו) */
+    private fun widgetOf(n: android.view.accessibility.AccessibilityNodeInfo, sw: Int, sh: Int): android.view.accessibility.AccessibilityNodeInfo? {
+        var cur: android.view.accessibility.AccessibilityNodeInfo? = n
+        var best: android.view.accessibility.AccessibilityNodeInfo? = null
+        repeat(8) {
+            val p = cur ?: return best
+            val cls = p.className?.toString().orEmpty()
+            if (p.viewIdResourceName?.endsWith(":id/gm_root") == true || cls.contains("WidgetHostView", true)) return p
+            val r = Rect(); p.getBoundsInScreen(r)
+            // גדול מדי = כבר הדף כולו
+            if (r.width() > sw * 0.98f && r.height() > sh * 0.5f) return best
+            if (r.width() > 40 && r.height() > 40) best = p
+            cur = p.parent
+        }
+        return best
     }
 
     private fun dist(a: Rect, b: Rect) = kotlin.math.abs(a.centerX() - b.centerX()) + kotlin.math.abs(a.centerY() - b.centerY())
