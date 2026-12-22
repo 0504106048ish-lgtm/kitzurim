@@ -134,8 +134,8 @@ class KitzWallpaper : WallpaperService() {
             if (!GlassBubble.on(this@KitzWallpaper)) return emptyList()
             // מסך נעילה: הטפט נראה, אבל הנגן לא
             if (runCatching { getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked }.getOrNull() == true) return emptyList()
-            if (GlassBubble.liveKnown) return if (curOn) listOf(RectF(cur)) else emptyList()
-            return bubbles.map { (r, page, _) -> val x = r.left + pageShift(page); RectF(x, r.top.toFloat(), x + r.width(), r.bottom.toFloat()) }
+            // רק איפה שהנגן באמת נמצא עכשיו (משירות הנגישות). בלי זה אין בועה: עדיף מבועה תקועה במקום הלא נכון
+            return if (GlassBubble.liveKnown && curOn) listOf(RectF(cur)) else emptyList()
         }
 
         /** מחליקים את הבועה אל המקום החדש של הנגן. true = עוד זזה */
