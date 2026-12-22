@@ -253,6 +253,8 @@ class DialActivity : ComponentActivity() {
         ui = true
         setContent {
             KitzurimTheme {
+            // הגופן של החייגן: Rubik (עגול ומודרני)
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = RubikFont)) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -272,7 +274,8 @@ class DialActivity : ComponentActivity() {
                     }
                     CallReveal(reveal)
                 }
-            }
+                        }
+}
         }
     }
 
@@ -1799,42 +1802,48 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         // שורה ראשונה: השם, ובשיחה גם סוג השיחה והשעה באותה שורה
-                        val callInfo = if (showTime && e.date > 0) {
-                            val kind = when (e.type) {
-                                CallLog.Calls.INCOMING_TYPE -> "↙ נכנסת"
-                                CallLog.Calls.OUTGOING_TYPE -> "↗ יוצאת"
-                                CallLog.Calls.MISSED_TYPE -> "✕ לא נענתה"
-                                CallLog.Calls.REJECTED_TYPE -> "✕ נדחתה"
-                                else -> ""
-                            }
-                            listOf(kind, (if (days) timeFmt else fmt).format(Date(e.date))).filter { it.isNotBlank() }.joinToString(" · ")
-                        } else null
+                        val callInfo = if (showTime && e.date > 0) (if (days) timeFmt else fmt).format(Date(e.date)) else null
+                        val kind = if (callInfo != null) callKind(e.type) else null
                         val shownName = if (e.name == e.number && hl.isBlank()) fmtPhone(e.name) else e.name
                         val nameColor = if (e.type == CallLog.Calls.MISSED_TYPE) Red else DFg
                         val infoColor = if (e.type == CallLog.Calls.MISSED_TYPE) Red.copy(alpha = 0.8f) else Muted
-                        if (isOpen) {
-                            // פתוח: השם המלא (גם בכמה שורות), וסוג השיחה והשעה בשורה משלהם
-                            HlName(shownName, hl, color = nameColor, fontSize = 15.5.sp, maxLines = 3)
-                            if (callInfo != null) Text(callInfo, color = infoColor, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
-                        } else Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f, fill = false)) {
-                                HlName(shownName, hl, color = nameColor, fontSize = 15.5.sp)
-                            }
-                            if (callInfo != null) Text(
-                                callInfo,
-                                color = infoColor,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(start = 8.dp),
-                            )
-                        }
+                        if (isOpen) HlName(shownName, hl, color = nameColor, fontSize = 15.5.sp, maxLines = 3)
+                        else HlName(shownName, hl, color = nameColor, fontSize = 15.5.sp)
                         // שורה שנייה: המספר, גדול וברור (מספר בלי שם כבר כתוב למעלה)
                         if (e.number.isNotBlank() && e.name != e.number) CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Text(fmtPhone(e.number), color = DNum, fontSize = 14.sp, maxLines = 1, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
                         }
+                        // שורה שלישית: סוג השיחה בתווית צבעונית (נכנסת / יוצאת / לא נענתה / נחסמה), ואחריה השעה
+                        if (callInfo != null) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 3.dp)) {
+                            if (kind != null) {
+                                Row(
+                                    Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(kind.third.copy(alpha = 0.15f))
+                                        .padding(horizontal = 8.dp, vertical = 1.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    androidx.compose.material3.Icon(
+                                        androidx.compose.ui.res.painterResource(kind.second), null,
+                                        tint = kind.third, modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(kind.first, color = kind.third, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
+                                }
+                            }
+                            Text(callInfo, color = infoColor, fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+                        }
                     }
-                    Text(if (isOpen) "⌃" else "⌄", color = Muted, fontSize = 18.sp)
+                    // כפתור התקשרות כחול (כמו הסמל של קיצורים) במקום החץ. לחיצה על השורה עדיין פותחת את החלון
+                    if (!selecting && e.number.isNotBlank()) Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(Color(0xFF185FA5))
+                            .clickable { onCall(e.number) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_k_call), "להתקשר", tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
                 }
                 // החלון הקטן: נפתח ומתרחב מתוך השורה של איש הקשר
                 androidx.compose.animation.AnimatedVisibility(
@@ -2132,3 +2141,24 @@ private fun HlName(name: String, hl: String, color: Color, fontSize: androidx.co
         },
     )
 }
+
+/** סוג השיחה: מילה, סמל וצבע. ירוק = נכנסת, כחול = יוצאת, אדום = לא נענתה, כתום = נדחתה, אפור = נחסמה */
+private fun callKind(type: Int): Triple<String, Int, Color>? = when (type) {
+    CallLog.Calls.INCOMING_TYPE -> Triple("נכנסת", R.drawable.ic_k_in, Color(0xFF1E9E6A))
+    CallLog.Calls.OUTGOING_TYPE -> Triple("יוצאת", R.drawable.ic_k_out, Color(0xFF2F6FE0))
+    CallLog.Calls.MISSED_TYPE -> Triple("לא נענתה", R.drawable.ic_k_miss, Color(0xFFE5484D))
+    CallLog.Calls.REJECTED_TYPE -> Triple("נדחתה", R.drawable.ic_k_miss, Color(0xFFF08A24))
+    CallLog.Calls.BLOCKED_TYPE -> Triple("נחסמה", R.drawable.ic_k_block, Color(0xFF8A8F98))
+    else -> null
+}
+
+/** הגופן של החייגן: Rubik (גופן אחד שמכיל את כל העוביים) */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private val RubikFont = androidx.compose.ui.text.font.FontFamily(
+    listOf(400, 500, 600, 700).map { w ->
+        androidx.compose.ui.text.font.Font(
+            R.font.rubik, FontWeight(w),
+            variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(w)),
+        )
+    },
+)
