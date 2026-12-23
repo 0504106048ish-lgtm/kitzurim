@@ -464,6 +464,8 @@ object LivePill {
         expanded: Boolean = true, force: Boolean = false, onBlock: (() -> Unit)? = null,
         /** שיחה של קיצורים כשאתה במסך אחר: שורה קטנה (מספר / "לא שמור"), ההודעה האחרונה שלו, והאם התמונה מוואטסאפ */
         sub: String? = null, lastMsg: String? = null, waPhoto: Boolean = false,
+        /** המספר, בשורה של השם (null = אין שם, והמספר כבר כתוב במקומו) */
+        number: String? = null,
     ) {
         // אותה שיחה שכבר מוצגת (ההתראה התעדכנה): לא פותחים שוב את הכרטיס אחרי שהתקפל
         if (expanded && !force && kind == "call" && callKey == key) return
@@ -479,8 +481,8 @@ object LivePill {
         val green = Color.rgb(34, 197, 94)
         val red = Color.rgb(229, 72, 77)
         callExpanded = expanded
-        callCompact = { instantNext = true; showCall(key, name, decline, answer, pic, expanded = false, onBlock = onBlock, sub = sub, lastMsg = lastMsg, waPhoto = waPhoto) }
-        ringArgs = { showCall(key, name, decline, answer, pic, expanded = true, force = true, onBlock = onBlock, sub = sub, lastMsg = lastMsg, waPhoto = waPhoto) }
+        callCompact = { instantNext = true; showCall(key, name, decline, answer, pic, expanded = false, onBlock = onBlock, sub = sub, lastMsg = lastMsg, waPhoto = waPhoto, number = number) }
+        ringArgs = { showCall(key, name, decline, answer, pic, expanded = true, force = true, onBlock = onBlock, sub = sub, lastMsg = lastMsg, waPhoto = waPhoto, number = number) }
         fun doAnswer() {
             runCatching { answer?.send() }
             onOutside = null
@@ -548,12 +550,29 @@ object LivePill {
         // "מי מתקשר?": השם גדול בשורה משלו מתחת למצלמה, ההודעה האחרונה שלו (בירוק), ואז הכפתורים
         val extraView: View = if (own) LinearLayout(ctx0).apply {
             orientation = LinearLayout.VERTICAL
-            addView(label(ctx0, name, 21f, Color.WHITE, bold = true).apply {
-                textDirection = View.TEXT_DIRECTION_RTL
-                gravity = Gravity.RIGHT
-                setSingleLine(true)
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setPadding((14 * d).toInt(), 0, (14 * d).toInt(), 0)
+            // שורה אחת: השם מימין, והמספר משמאל במסגרת דקה ומעוגלת
+            addView(LinearLayout(ctx0).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding((14 * d).toInt(), 0, (14 * d).toInt(), (4 * d).toInt())
+                addView(label(ctx0, name, 22f, Color.WHITE, bold = true).apply {
+                    textDirection = View.TEXT_DIRECTION_RTL
+                    gravity = Gravity.RIGHT
+                    setSingleLine(true)
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(0, 0, 0, 0)
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                if (!number.isNullOrBlank()) addView(label(ctx0, number, 18f, Color.WHITE, bold = true).apply {
+                    textDirection = View.TEXT_DIRECTION_LTR
+                    setSingleLine(true)
+                    background = GradientDrawable().apply {
+                        cornerRadius = 14 * d
+                        setColor(Color.argb(26, 255, 255, 255))
+                        setStroke((1 * d).toInt().coerceAtLeast(1), Color.argb(140, 255, 255, 255))
+                    }
+                    setPadding((10 * d).toInt(), (2 * d).toInt(), (10 * d).toInt(), (2 * d).toInt())
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (8 * d).toInt() })
             }, LinearLayout.LayoutParams(-1, -2))
             if (!lastMsg.isNullOrBlank()) addView(label(ctx0, "💬 $lastMsg", 11.5f, Color.rgb(143, 240, 204)).apply {
                 textDirection = View.TEXT_DIRECTION_RTL

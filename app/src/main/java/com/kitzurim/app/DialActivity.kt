@@ -11,7 +11,6 @@ import android.provider.ContactsContract
 import android.telecom.TelecomManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -39,7 +39,6 @@ import androidx.compose.ui.layout.layout
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -160,7 +159,7 @@ object PhoneBook {
     fun recents(ctx: Context): List<PhoneEntry> = log(ctx, null, null, 3000)
 
     /** השיחות האחרונות עם מספר אחד: (סוג, זמן, משך בשניות) */
-    fun withNumber(ctx: Context, number: String, max: Int = 30): List<Triple<Int, Long, Long>> {
+    fun withNumber(ctx: Context, number: String, max: Int = 100): List<Triple<Int, Long, Long>> {
         val d = number.filter { it.isDigit() }.takeLast(9)
         if (d.length < 5 || !can(ctx, Manifest.permission.READ_CALL_LOG)) return emptyList()
         val out = ArrayList<Triple<Int, Long, Long>>()
@@ -873,9 +872,10 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                 val showHist = histOn && q.isEmpty() && (histPeople.isNotEmpty() || histQ.isNotEmpty())
                 Box(Modifier.weight(1f)) {
                     EntryList(
-                        shown, empty, showTime = searching || tab == 0 || tab == 3, recents = recents, onCall = onCall, onChanged = { changed++ },
+                        shown, empty, showTime = searching || tab == 0 || tab == 3, onCall = onCall, onChanged = { changed++ },
                         days = !searching && (tab == 0 || tab == 3), hl = if (searching) splitDate(q)?.second ?: q else "",
                         openFirst = picked != null,
+                        searchOn = searchFocused,
                         // פתחו תוצאה מתוך חיפוש: נשמרים האיש והחיפוש
                         onOpen = { e ->
                             if (searching) {
@@ -1585,9 +1585,9 @@ private fun SearchHistory(
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, recents: List<PhoneEntry>, onCall: (String) -> Unit, onChanged: () -> Unit = {}, days: Boolean = false, hl: String = "",
+private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, onCall: (String) -> Unit, onChanged: () -> Unit = {}, days: Boolean = false, hl: String = "",
     header: @Composable () -> Unit = {}, topPad: androidx.compose.ui.unit.Dp = 0.dp, sections: Map<Int, String> = emptyMap(),
-    openFirst: Boolean = false, onOpen: (PhoneEntry) -> Unit = {}) {
+    openFirst: Boolean = false, searchOn: Boolean = false, onOpen: (PhoneEntry) -> Unit = {}) {
     val ctx = LocalContext.current
     if (list.isEmpty()) {
         // הלשוניות נשארות גם כשאין מה להראות
@@ -1611,9 +1611,11 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
     }
     // מעבר משורה פתוחה לשורה אחרת: הישנה נסגרת מיד והרשימה מפצה, כך שהשורה שלחצת נשארת במקום (בלי קפיצות)
     var instantClose by remember { mutableStateOf<String?>(null) }
+    val cardDensity = androidx.compose.ui.platform.LocalDensity.current
     val panelH = remember { HashMap<String, Int>() }
     val listScope = androidx.compose.runtime.rememberCoroutineScope()
-    val weekAgo = remember { System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000 }
+    // הסמל של וואטסאפ נטען מראש ברקע, כדי שפתיחת הכרטיס הראשונה לא תיתקע
+    androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { WaLogo.load(ctx) } }
     // בחירה של כמה שיחות למחיקה: לחיצה ארוכה על שיחה מתחילה, ואז הקשה מסמנת עוד
     var selected by remember { mutableStateOf(setOf<String>()) }
     val selecting = selected.isNotEmpty()
@@ -1678,6 +1680,15 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
         }
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // נגעו בחיפוש: הכרטיס הפתוח נסגר והרשימה חוזרת לראש, שם נמצאות היסטוריית החיפוש והתוצאות
+    // (קודם הן נפתחו מעל מה שרואים, והמסך נראה קפוא)
+    androidx.compose.runtime.LaunchedEffect(searchOn) {
+        if (searchOn) {
+            instantClose = open
+            open = null
+            listState.scrollToItem(0)
+        }
+    }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 8.dp),
@@ -1730,21 +1741,42 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                         .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, G.copy(alpha = 0.45f), Color.Transparent))),
                 )
             }
-            // כרטיס פתוח: לבן ומורם (צל כחלחל, קצת גדול יותר), ושאר השורות מתעמעמות קצת
-            val dimA by androidx.compose.animation.core.animateFloatAsState(
-                if (open != null && !selecting && !isOpen) 0.55f else 1f, androidx.compose.animation.core.tween(220), label = "dim",
+            // כרטיס פתוח: לבן ומורם (צל כחלחל, קצת גדול יותר), ושאר השורות מתעמעמות קצת.
+            // הערכים נקראים רק בזמן המדידה והציור (לא בהרכבה), כדי שכל פריים יהיה קל
+            val dimA = androidx.compose.animation.core.animateFloatAsState(
+                if (open != null && !selecting && !isOpen) 0.55f else 1f, androidx.compose.animation.core.tween(CARD_MS), label = "dim",
             )
-            val lift by androidx.compose.animation.core.animateFloatAsState(
-                if (isOpen) 1f else 0f, androidx.compose.animation.core.tween(260), label = "lift",
+            val lift = androidx.compose.animation.core.animateFloatAsState(
+                if (isOpen) 1f else 0f,
+                if (instantClose == key) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(CARD_MS), label = "lift",
             )
+            val pageBg = DBg
+            val cardBg = if (dialLight) Color.White else Color(0xFF232937)
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(vertical = (2f + 6f * lift).dp)
-                    .graphicsLayer { alpha = dimA; scaleX = 1f + 0.02f * lift; scaleY = 1f + 0.02f * lift }
-                    .shadow((14f * lift).dp, RoundedCornerShape(20.dp), clip = false, ambientColor = Color(0xFF185FA5), spotColor = Color(0xFF185FA5))
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(if (isOpen) (if (dialLight) Color.White else Color(0xFF232937)) else Color.Transparent),
+                    .layout { m, c ->
+                        val gap = (2f + CARD_GAP * lift.value).dp.roundToPx()
+                        val p = m.measure(c)
+                        layout(p.width, p.height + 2 * gap) { p.place(0, gap) }
+                    }
+                    .graphicsLayer {
+                        val l = lift.value
+                        alpha = if (l > 0f) 1f else dimA.value
+                        scaleX = 1f + 0.02f * l
+                        scaleY = 1f + 0.02f * l
+                        shape = RoundedCornerShape(20.dp)
+                        clip = true
+                        shadowElevation = 14.dp.toPx() * l
+                        ambientShadowColor = Color(0xFF185FA5)
+                        spotShadowColor = Color(0xFF185FA5)
+                    }
+                    // הרקע נשאר אטום עד שהכרטיס נסגר לגמרי, והצבע חוזר לצבע הדף.
+                    // (ברקע שקוף רואים את הצל מבפנים: מלבן אפור ותכלת)
+                    .drawBehind {
+                        val l = lift.value
+                        if (l > 0f) drawRect(androidx.compose.ui.graphics.lerp(pageBg, cardBg, l))
+                    },
             ) {
                 // הקשה לא מחייגת: פותחת מתחת חלון קטן עם פעולות
                 Row(
@@ -1761,20 +1793,29 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                                     else {
                                         onOpen(e)
                                         val oldIdx = old?.substringBefore("|")?.toIntOrNull()
-                                        val h = old?.let { panelH[it] } ?: 0
+                                        // גובה החלון הישן, ועוד הרווח שהיה סביב הכרטיס המורם
+                                        val h = (old?.let { panelH[it] } ?: 0).let { if (it > 0) it + with(cardDensity) { 2 * CARD_GAP.dp.roundToPx() } else 0 }
                                         // החלון הישן מעל השורה הזאת ונראה במסך: סוגרים אותו מיד ומזיזים את הרשימה באותו גובה
                                         if (old != null && oldIdx != null && oldIdx < idx && oldIdx + 1 >= listState.firstVisibleItemIndex && h > 0) {
                                             instantClose = old
                                             open = key
                                             listScope.launch { listState.scrollBy(-h.toFloat()) }
                                         } else { instantClose = old; open = key }
-                                        // החלון החדש נחתך בתחתית המסך: גלילה רכה עד שהוא כולו נראה
+                                        // החלון החדש נחתך בתחתית המסך: הרשימה זזה יחד עם הפתיחה, בתנועה אחת
+                                        // (קודם חיכתה לסוף הפתיחה ואז גללה, וזה נראה כמו קפיצה)
                                         listScope.launch {
-                                            kotlinx.coroutines.delay(320)
-                                            val info = listState.layoutInfo
-                                            val vi = info.visibleItemsInfo.firstOrNull { v -> v.index == idx + 1 } ?: return@launch
-                                            val over = vi.offset + vi.size - info.viewportEndOffset
-                                            if (over > 0) listState.animateScrollBy(over.toFloat() + 24f)
+                                            val t0 = androidx.compose.runtime.withFrameNanos { it }
+                                            var last = t0
+                                            while (last - t0 < (CARD_MS + 200) * 1_000_000L) {
+                                                val now = androidx.compose.runtime.withFrameNanos { it }
+                                                val dt = (now - last) / 1_000_000f
+                                                last = now
+                                                if (open != key) break
+                                                val info = listState.layoutInfo
+                                                val vi = info.visibleItemsInfo.firstOrNull { v -> v.index == idx + 1 } ?: break
+                                                val over = vi.offset + vi.size + 24f - info.viewportEndOffset
+                                                if (over > 0f) listState.scrollBy(over * (1f - kotlin.math.exp(-dt / 45f)))
+                                            }
                                         }
                                     }
                                 }
@@ -1843,12 +1884,14 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                         }
                     }
                     // כפתור התקשרות כחול (כמו הסמל של קיצורים) במקום החץ. לחיצה על השורה עדיין פותחת את החלון
-                    if (!selecting && !isOpen && e.number.isNotBlank()) Box(
+                    // בכרטיס פתוח הוא נמוג (יש כפתור חיוג גדול), ונשאר במקום כדי ששום דבר בשורה לא יזוז
+                    if (!selecting && e.number.isNotBlank()) Box(
                         Modifier
                             .size(40.dp)
+                            .graphicsLayer { alpha = 1f - lift.value }
                             .clip(RoundedCornerShape(13.dp))
                             .background(Color(0xFF185FA5))
-                            .clickable { onCall(e.number) },
+                            .clickable(enabled = !isOpen) { onCall(e.number) },
                         contentAlignment = Alignment.Center,
                     ) {
                         androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_k_call), "להתקשר", tint = Color.White, modifier = Modifier.size(19.dp))
@@ -1857,18 +1900,11 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                 // החלון הקטן: נפתח ומתרחב מתוך השורה של איש הקשר
                 androidx.compose.animation.AnimatedVisibility(
                     visible = isOpen,
-                    enter = androidx.compose.animation.expandVertically(
-                        androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 380f),
-                        expandFrom = Alignment.Top,
-                    ) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) +
-                        androidx.compose.animation.scaleIn(
-                            androidx.compose.animation.core.tween(260),
-                            initialScale = 0.94f,
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f),
-                        ),
+                    enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(CARD_MS), expandFrom = Alignment.Top) +
+                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(CARD_MS)),
                     exit = if (instantClose == key) androidx.compose.animation.ExitTransition.None
-                    else androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(200), shrinkTowards = Alignment.Top) +
-                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)),
+                    else androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(CARD_MS), shrinkTowards = Alignment.Top) +
+                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(CARD_MS / 2)),
                 ) {
                     Column(Modifier.onSizeChanged { panelH[key] = it.height }.padding(start = 10.dp, end = 10.dp, bottom = 12.dp)) {
                         // חיוג: כפתור כחול לכל הרוחב
@@ -1886,45 +1922,15 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                             Text("חיוג", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 7.dp))
                         }
                         SmallActions(e.number)
-                        // השיחות האחרונות איתו: שתיים פתוחות מיד, "עוד" פותח את השאר
-                        val hist = remember(e.number) { PhoneBook.withNumber(ctx, e.number) }
+                        // כל השיחות איתו: נטענות ברקע, ומחכות בתוך הכפתור הכחול
+                        val hist by androidx.compose.runtime.produceState(emptyList<Triple<Int, Long, Long>>(), e.number) {
+                            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PhoneBook.withNumber(ctx, e.number) }
+                        }
                         var showAll by remember(e.number) { mutableStateOf(false) }
-                        if (hist.isNotEmpty()) Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(DFg.copy(alpha = if (dialLight) 0.04f else 0.06f))
-                                .animateContentSize()
-                                .padding(horizontal = 10.dp, vertical = 2.dp),
-                        ) {
-                            (if (showAll) hist else hist.take(2)).forEachIndexed { i, (type, date, dur) ->
-                                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(DFg.copy(alpha = 0.06f)))
-                                val k = callKind(type)
-                                val len = if (dur <= 0) "" else if (dur < 60) " · $dur שנ׳" else " · ${dur / 60} דק׳"
-                                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (k != null) Row(
-                                        Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .background(k.third.copy(alpha = 0.15f))
-                                            .padding(horizontal = 8.dp, vertical = 1.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(k.second), null, tint = k.third, modifier = Modifier.size(12.dp))
-                                        Text(k.first + len, color = k.third, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
-                                    } else Text("שיחה" + len, color = Muted, fontSize = 12.sp)
-                                    Spacer(Modifier.weight(1f))
-                                    Text("${dayLabel(date)} ${timeFmt.format(Date(date))}", color = Muted, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                        val digits = e.number.filter { it.isDigit() }.takeLast(9)
-                        val week = if (digits.isEmpty()) 0 else recents.count {
-                            it.date > weekAgo && it.number.filter { c -> c.isDigit() }.takeLast(9) == digits
-                        }
-                        Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 2.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // גובה קבוע: כשהשיחות נטענות הכרטיס לא קופץ
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 2.dp, end = 2.dp).heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
                             // כפתור כחול קטן: פותח את כל השיחות איתו (וסוגר חזרה)
-                            if (hist.size > 2) {
+                            if (hist.isNotEmpty()) {
                                 val turn by androidx.compose.animation.core.animateFloatAsState(if (showAll) 180f else 0f, label = "chev")
                                 val blue = if (dialLight) Color(0xFF185FA5) else Color(0xFF7CB6F0)
                                 Row(
@@ -1935,14 +1941,14 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                                         .padding(start = 10.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(if (showAll) "הסתר" else if (hist.size == 3) "עוד שיחה אחת" else "עוד ${hist.size - 2} שיחות", color = blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(if (showAll) "הסתר" else if (hist.size == 1) "שיחה אחת" else "עוד ${hist.size} שיחות", color = blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     androidx.compose.foundation.Image(
                                         androidx.compose.ui.graphics.vector.rememberVectorPainter(DialIcons.chevron), null,
                                         Modifier.padding(start = 4.dp).size(14.dp).graphicsLayer { rotationZ = turn },
                                         colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(blue),
                                     )
                                 }
-                            } else if (week > 0) Text("$week שיחות השבוע", color = Muted, fontSize = 12.sp)
+                            }
                             Spacer(Modifier.weight(1f))
                             // שם שזוהה ולא נכון: מוחקים אותו (ולא יחזור לאותו מספר)
                             if (e.number.isNotBlank() && CallerId.nameFor(ctx, e.number) == e.name) {
@@ -1960,6 +1966,36 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                                         open = null
                                         Actions.toast(ctx, "השיחה נמחקה")
                                         onChanged()
+                                    }
+                                }
+                            }
+                        }
+                        androidx.compose.animation.AnimatedVisibility(showAll) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(DFg.copy(alpha = if (dialLight) 0.04f else 0.06f))
+                                    .padding(horizontal = 10.dp, vertical = 2.dp),
+                            ) {
+                                hist.forEachIndexed { i, (type, date, dur) ->
+                                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(DFg.copy(alpha = 0.06f)))
+                                    val k = callKind(type)
+                                    val len = if (dur <= 0) "" else if (dur < 60) " · $dur שנ׳" else " · ${dur / 60} דק׳"
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (k != null) Row(
+                                            Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(k.third.copy(alpha = 0.15f))
+                                                .padding(horizontal = 8.dp, vertical = 1.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(k.second), null, tint = k.third, modifier = Modifier.size(12.dp))
+                                            Text(k.first + len, color = k.third, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
+                                        } else Text("שיחה" + len, color = Muted, fontSize = 12.sp)
+                                        Spacer(Modifier.weight(1f))
+                                        Text("${dayLabel(date)} ${timeFmt.format(Date(date))}", color = Muted, fontSize = 12.sp)
                                     }
                                 }
                             }
@@ -2101,12 +2137,19 @@ private fun IconLink(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
     }
 }
 
-/** ארבעה כפתורים קטנים בכרטיס הפתוח: הודעה, וואטסאפ, העתקה, איש קשר */
-@Composable
-private fun SmallActions(number: String) {
-    val ctx = LocalContext.current
-    val wa = remember {
-        listOf("com.whatsapp", "com.whatsapp.w4b").firstNotNullOfOrNull { p ->
+/** כמה זמן נפתח ונסגר הכרטיס (מילישניות), והרווח שנוסף מעליו ומתחתיו כשהוא מורם (dp) */
+private const val CARD_MS = 220
+private const val CARD_GAP = 6f
+
+/** הסמל של וואטסאפ מהטלפון: נטען פעם אחת ונשמר */
+private object WaLogo {
+    private var done = false
+    private var img: androidx.compose.ui.graphics.ImageBitmap? = null
+
+    @Synchronized
+    fun load(ctx: Context): androidx.compose.ui.graphics.ImageBitmap? {
+        if (done) return img
+        img = listOf("com.whatsapp", "com.whatsapp.w4b").firstNotNullOfOrNull { p ->
             runCatching { ctx.packageManager.getApplicationIcon(p) }.getOrNull()
         }?.let { d ->
             runCatching {
@@ -2116,7 +2159,16 @@ private fun SmallActions(number: String) {
                 b.asImageBitmap()
             }.getOrNull()
         }
+        done = true
+        return img
     }
+}
+
+/** ארבעה כפתורים קטנים בכרטיס הפתוח: הודעה, וואטסאפ, העתקה, איש קשר */
+@Composable
+private fun SmallActions(number: String) {
+    val ctx = LocalContext.current
+    val wa = remember { WaLogo.load(ctx) }
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
         SmallAct("הודעה", if (dialLight) Color(0xFF2F6FE0) else Color(0xFF7CC6FF), DialIcons.message) {
             runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, Uri.parse("smsto:" + number))) }

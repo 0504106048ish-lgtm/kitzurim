@@ -87,18 +87,14 @@ object Calls {
         // עוד אין שם (רק המספר): המספר בגדול, ומתחת "לא שמור"
         val noName = raw.none { it.isLetter() }
         val name = if (noName) pretty ?: raw else raw
-        val sub = when {
-            pretty == null -> "שיחה נכנסת"
-            saved -> pretty
-            noName -> "לא שמור"
-            else -> "לא שמור · $pretty"
-        }
+        // המספר עצמו מופיע בכרטיס ליד השם, במסגרת
+        val sub = if (pretty == null || saved) "שיחה נכנסת" else "לא שמור"
         val last = runCatching { LastChat.forCall(ctx, num, raw)?.second }.getOrNull()
         LivePill.showCall(
             RING_KEY, name,
             CallNotif.pi(ctx, "decline", 2), CallNotif.pi(ctx, "answer", 3),
             contactPic ?: waPic, expanded = expanded, force = force,
-            sub = sub, lastMsg = last, waPhoto = waPic != null,
+            sub = sub, lastMsg = last, waPhoto = waPic != null, number = if (noName) null else pretty,
         )
     }
 
