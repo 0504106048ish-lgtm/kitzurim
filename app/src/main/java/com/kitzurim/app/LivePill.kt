@@ -2664,9 +2664,10 @@ object LivePill {
                 // כך שגם מה שנופל על המצלמה נראה. קצרה וארוכה: כמו קודם
                 // הודעה קצרה ("כן") עם שם ארוך: לא זזה. השם מימין לחור (מקוצר עם ...), ההודעה משמאל לו, במקום
                 val body = longBody?.toString()?.replace('\n', ' ')?.trim()
-                val shortBody = parts != null && lead != null && body != null &&
-                    android.text.Layout.getDesiredWidth(body, probe) + 20 * d <= maxSide
-                val medium = parts != null && lead != null && longBody != null && !shortBody
+                // (קובעים לפי ההודעה עצמה, בלי השם: שם ארוך לא הופך הודעה קצרה או בינונית ל"ארוכה")
+                val bodyW = if (lead != null && body != null) android.text.Layout.getDesiredWidth(body, probe) else -1f
+                val shortBody = bodyW >= 0 && bodyW + 20 * d <= maxSide
+                val medium = bodyW >= 0 && !shortBody && bodyW <= 2 * maxSide - iconW
                 if (shortBody) {
                     val nameV = label(s, "$lead:", 12.5f, Color.WHITE, bold = true).apply {
                         textDirection = View.TEXT_DIRECTION_RTL
@@ -2677,7 +2678,7 @@ object LivePill {
                     right.addView(nameV, 0, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (5 * d).toInt() })
                     left.addView(label(s, body!!, 12.5f, col).apply { textDirection = View.TEXT_DIRECTION_RTL })
                     right.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                } else if (parts != null && !medium) {
+                } else if (parts != null && lead == null) {
                     val first = label(s, parts.first, 12.5f, col)
                     val rest = label(s, parts.second, 12.5f, col)
                     if (heb) {
@@ -2701,7 +2702,7 @@ object LivePill {
                         val nameV = label(s, "$lead:", 12.5f, Color.WHITE, bold = true).apply {
                             textDirection = View.TEXT_DIRECTION_RTL
                             // כל המקום שיש מימין לחור (ליד התמונה), ולא 110 קבוע שחתך גם שמות קצרים יחסית
-                            maxWidth = (maxSide - iconW - (10 * d).toInt()).coerceAtLeast((110 * d).toInt())
+                            maxWidth = (maxSide - iconW - (10 * d).toInt()).coerceAtLeast((40 * d).toInt())
                             ellipsize = android.text.TextUtils.TruncateAt.END
                             setSingleLine(true)
                         }
@@ -2770,6 +2771,8 @@ object LivePill {
         if (longMarquee != null) {
             // טקסט שזז: עובר לאורך כל הגלולה (גם מתחת לחור), והסמל או התמונה בקצה הימני
             right.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            // הגלולה תמיד באמצע סביב החור, אז המקום שלו בתוך הטקסט ידוע. (מדידה על המסך טעתה: בזמן הפתיחה הטקסט עוד מחליק החוצה מהמצלמה)
+            longMarquee.holeX = if (hole > 0) targetW / 2f - padW else -1f
             p.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
             p.addView(right, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
         } else {
@@ -3704,9 +3707,11 @@ class MarqueeText(ctx: Context, raw: CharSequence, sp: Float, color: Int) : View
 
     /**
      * הלוך וחזור (הודעה בינונית): הטקסט רציף (בלי רווח בשביל החור), וזז לאט לצד אחד, עוצר רגע וחוזר,
-     * שוב ושוב. כל מילה שנופלת מתחת לחור יוצאת ממנו בתנועה. טווח התנועה: מה שלא נכנס, ועוד רוחב החור
+     * שוב ושוב. כל מילה שנופלת מתחת לחור יוצאת ממנו בתנועה. טווח התנועה: מה שלא נכנס, ולפחות רוחב החור
      */
     var pingPong = false
+    /** אמצע החור בתוך הטקסט הזה, או -1 = אין חור */
+    var holeX = -1f
     private var gapL = -1f // איפה מתחיל הרווח (בתוך הטקסט הזה), או -1 אם החור לא נופל עליו
     private var gap = 0f
 
@@ -3725,8 +3730,38 @@ class MarqueeText(ctx: Context, raw: CharSequence, sp: Float, color: Int) : View
 
     /** כמה זמן כל התנועה לוקחת (כדי שהגלולה תיסגר רק אחרי שקראו הכול) */
     /** הלוך וחזור: כמה זמן התנועה לכל כיוון, וכמה עוצרים בכל קצה */
-    private fun pingTravel(width: Int) = max(textW - width, 0) + holeGap
-    private fun pingMoveMs(width: Int) = max(700L, moveMs(pingTravel(width).toFloat()))
+    private fun pingMoveMs(width: Int): Long {
+        val (a, b) = pingEnds(width)
+        return max(700L, moveMs(kotlin.math.abs(b - a)))
+    }
+
+    /**
+     * עד איפה מותר לטקסט להגיע מימין: עד סוף השורה. אבל כשהשם ממלא את הצד הימני ונשאר ממש מעט מקום
+     * מימין לחור, הטקסט נשאר כולו משמאל לחור (אחרת תחילת ההודעה עומדת מאחורי המצלמה)
+     */
+    private fun pingRight(w: Int): Float {
+        if (holeX <= 0f || holeGap <= 0) return w.toFloat()
+        return if (w - (holeX + holeGap / 2f) < 48 * d) holeX - holeGap / 2f else w.toFloat()
+    }
+
+    /** איפה הטקסט מתחיל ואיפה הוא נגמר. מתחילים כשרואים את תחילת ההודעה, ומסיימים אחרי שכל אות נראתה */
+    private fun pingEnds(w: Int): Pair<Float, Float> {
+        val r = pingRight(w)
+        // כמה חייבים לזוז כדי שמה שמאחורי החור ייצא ממנו
+        val g = if (holeX > 0f && r >= w) holeGap.toFloat() else 0f
+        val spare = r - textW
+        return if (heb) {
+            spare to when {
+                spare >= g -> spare - g
+                else -> max(spare + g, 0f)
+            }
+        } else {
+            0f to when {
+                spare >= g -> g
+                else -> min(-g, spare)
+            }
+        }
+    }
     private val pingHoldMs = 700L
 
     fun durationMs(width: Int): Long {
@@ -3758,14 +3793,12 @@ class MarqueeText(ctx: Context, raw: CharSequence, sp: Float, color: Int) : View
         anim?.cancel()
         gap = 0f
         gapL = -1f
-        if (pingPong && holeGap > 0) {
+        if (pingPong) {
             // מתחילים מתחילת ההודעה (בעברית מימין), זזים עד הצד השני, עוצרים וחוזרים
-            val travel = pingTravel(w).toFloat()
-            val mid = (w - textW) / 2f
-            val startAt = if (heb) mid - travel / 2f else mid + travel / 2f
-            val endAt = if (heb) mid + travel / 2f else mid - travel / 2f
+            val (startAt, endAt) = pingEnds(w)
             offset = startAt
             invalidate()
+            if (kotlin.math.abs(endAt - startAt) < 1f) return
             val move = pingMoveMs(w)
             val total = move + 2 * pingHoldMs
             val holdF = pingHoldMs.toFloat() / total
@@ -3791,13 +3824,7 @@ class MarqueeText(ctx: Context, raw: CharSequence, sp: Float, color: Int) : View
             }
             return
         }
-        val s = NotchOverlay.service
-        var hx = -1f
-        if (s != null && holeGap > 0) {
-            val loc = IntArray(2)
-            getLocationOnScreen(loc)
-            hx = NotchOverlay.cutout(s).exactCenterX() + NotchPrefs.offsetX(s) * d - loc[0]
-        }
+        val hx = holeX
         // החור נופל על הטקסט: משאירים בדיוק במקומו רווח, והטקסט "קופץ" מעליו גם בזמן התנועה.
         // כך אף אות לא נעצרת ולא מוסתרת מאחורי המצלמה: היא נעלמת בצד אחד של החור ויוצאת מיד בצד השני
         if (hx > 0f && hx < w && holeGap < w / 2) {
@@ -3850,6 +3877,8 @@ class MarqueeText(ctx: Context, raw: CharSequence, sp: Float, color: Int) : View
 
     override fun onDraw(c: android.graphics.Canvas) {
         val save = c.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
+        val right = if (pingPong) pingRight(width) else width.toFloat()
+        c.clipRect(0f, 0f, right, height.toFloat())
         if (gapL >= 0f && gap > 0f) {
             // משמאל לחור: הטקסט כרגיל. מימין לחור: אותו טקסט, מוזז ברוחב החור
             c.save()
@@ -3874,9 +3903,9 @@ class MarqueeText(ctx: Context, raw: CharSequence, sp: Float, color: Int) : View
             fade.shader = android.graphics.LinearGradient(0f, 0f, fw, 0f, Color.BLACK, Color.TRANSPARENT, android.graphics.Shader.TileMode.CLAMP)
             c.drawRect(0f, 0f, fw, height.toFloat(), fade)
         }
-        if (offset + textW > width - gap + 0.5f) {
-            fade.shader = android.graphics.LinearGradient(width - fw, 0f, width.toFloat(), 0f, Color.TRANSPARENT, Color.BLACK, android.graphics.Shader.TileMode.CLAMP)
-            c.drawRect(width - fw, 0f, width.toFloat(), height.toFloat(), fade)
+        if (offset + textW > right - gap + 0.5f) {
+            fade.shader = android.graphics.LinearGradient(right - fw, 0f, right, 0f, Color.TRANSPARENT, Color.BLACK, android.graphics.Shader.TileMode.CLAMP)
+            c.drawRect(right - fw, 0f, right, height.toFloat(), fade)
         }
         c.restoreToCount(save)
     }
