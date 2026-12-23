@@ -551,29 +551,7 @@ object LivePill {
         val extraView: View = if (own) LinearLayout(ctx0).apply {
             orientation = LinearLayout.VERTICAL
             // שורה אחת: השם מימין, והמספר משמאל במסגרת דקה ומעוגלת
-            addView(LinearLayout(ctx0).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutDirection = View.LAYOUT_DIRECTION_RTL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding((14 * d).toInt(), 0, (14 * d).toInt(), (4 * d).toInt())
-                addView(label(ctx0, name, 22f, Color.WHITE, bold = true).apply {
-                    textDirection = View.TEXT_DIRECTION_RTL
-                    gravity = Gravity.RIGHT
-                    setSingleLine(true)
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    setPadding(0, 0, 0, 0)
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                if (!number.isNullOrBlank()) addView(label(ctx0, number, 18f, Color.WHITE, bold = true).apply {
-                    textDirection = View.TEXT_DIRECTION_LTR
-                    setSingleLine(true)
-                    background = GradientDrawable().apply {
-                        cornerRadius = 14 * d
-                        setColor(Color.argb(26, 255, 255, 255))
-                        setStroke((1 * d).toInt().coerceAtLeast(1), Color.argb(140, 255, 255, 255))
-                    }
-                    setPadding((10 * d).toInt(), (2 * d).toInt(), (10 * d).toInt(), (2 * d).toInt())
-                }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = (8 * d).toInt() })
-            }, LinearLayout.LayoutParams(-1, -2))
+            addView(nameRow(ctx0, name, number), LinearLayout.LayoutParams(-1, -2))
             if (!lastMsg.isNullOrBlank()) addView(label(ctx0, "💬 $lastMsg", 11.5f, Color.rgb(143, 240, 204)).apply {
                 textDirection = View.TEXT_DIRECTION_RTL
                 gravity = Gravity.RIGHT
@@ -602,6 +580,58 @@ object LivePill {
         // שיחה של קיצורים במסך אחר: אחרי 10 שניות מתכווצת לעיגול סביב המצלמה (ממשיכה לצלצל). אחרת אחרי 5
         if (own) blinkRing(ringGreen)
         main.postDelayed(foldCall, if (own) 10_000L else 5000L)
+    }
+
+    /**
+     * השם (22) והמספר (18) בשורה אחת. שם ארוך: שניהם קטנים יחד, רק כמה שצריך, עד ששניהם נכנסים עם רווח ביניהם.
+     * יש גבול תחתון (שם 15), כדי שיישאר קריא: רק שם ארוך מאוד עוד נחתך ב"…"
+     */
+    private fun nameRow(ctx: Context, name: String, number: String?): View {
+        val d = ctx.resources.displayMetrics.density
+        val nameV = label(ctx, name, 22f, Color.WHITE, bold = true).apply {
+            textDirection = View.TEXT_DIRECTION_RTL
+            gravity = Gravity.RIGHT
+            setSingleLine(true)
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, 0, 0, 0)
+        }
+        val numV = if (number.isNullOrBlank()) null else label(ctx, number, 18f, Color.WHITE, bold = true).apply {
+            textDirection = View.TEXT_DIRECTION_LTR
+            setSingleLine(true)
+            background = GradientDrawable().apply {
+                cornerRadius = 14 * d
+                setColor(Color.argb(26, 255, 255, 255))
+                setStroke(d.toInt().coerceAtLeast(1), Color.argb(140, 255, 255, 255))
+            }
+            setPadding((10 * d).toInt(), (2 * d).toInt(), (10 * d).toInt(), (2 * d).toInt())
+        }
+        val gap = (12 * d).toInt()
+        return object : LinearLayout(ctx) {
+            private var fitted = -1
+            override fun onMeasure(w: Int, h: Int) {
+                val room = MeasureSpec.getSize(w) - paddingLeft - paddingRight
+                if (room > 0 && room != fitted) {
+                    fitted = room
+                    var k = 1f
+                    while (true) {
+                        nameV.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f * k)
+                        numV?.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * k)
+                        val used = nameV.paint.measureText(name) + 2 * d +
+                            (numV?.let { it.paint.measureText(number) + it.paddingLeft + it.paddingRight + gap } ?: 0f)
+                        if (used <= room || k <= 0.69f) break
+                        k -= 0.02f
+                    }
+                }
+                super.onMeasure(w, h)
+            }
+        }.apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((14 * d).toInt(), 0, (14 * d).toInt(), (4 * d).toInt())
+            addView(nameV, LinearLayout.LayoutParams(0, -2, 1f))
+            if (numV != null) addView(numV, LinearLayout.LayoutParams(-2, -2).apply { marginStart = gap })
+        }
     }
 
     /** המסגרת של גלולת השיחה הנכנסת מהבהבת, עד שהגלולה מתחלפת (ענית, דחית, נפתח הכרטיס) */
