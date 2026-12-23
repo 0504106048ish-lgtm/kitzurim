@@ -3741,7 +3741,7 @@ class MarqueeText(ctx: Context, raw: CharSequence, sp: Float, color: Int) : View
      */
     private fun pingRight(w: Int): Float {
         if (holeX <= 0f || holeGap <= 0) return w.toFloat()
-        return if (w - (holeX + holeGap / 2f) < 48 * d) holeX - holeGap / 2f else w.toFloat()
+        return if (w - (holeX + holeGap / 2f) < 48 * d) holeX - holeGap / 2f - 4 * d else w.toFloat()
     }
 
     /** איפה הטקסט מתחיל ואיפה הוא נגמר. מתחילים כשרואים את תחילת ההודעה, ומסיימים אחרי שכל אות נראתה */
