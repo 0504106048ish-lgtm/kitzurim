@@ -175,7 +175,7 @@ class KitzWallpaper : WallpaperService() {
                 shader.setFloatUniform("origin", x, rf.top)
                 shader.setFloatUniform("radius", rad)
                 shader.setFloatUniform("bevel", bevel)
-                shader.setFloatUniform("strength", bevel * 0.55f)
+                shader.setFloatUniform("strength", bevel * 0.42f)
                 bubblePaint.shader = shader
                 val rect = RectF(x, rf.top, x + bw, rf.top + bh)
                 c.save()
@@ -273,7 +273,8 @@ class KitzWallpaper : WallpaperService() {
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
-            setTouchEventsEnabled(false)
+            // נגיעה במסך הבית: אולי מחליפים דף, אז עוקבים אחרי הנגן כדי שהבועה תזוז איתו
+            setTouchEventsEnabled(!isPreview)
             if (!isPreview) {
                 GlassBubble.listen(this@KitzWallpaper, prefsL)
                 GlassBubble.liveListeners.add(liveL)
@@ -288,8 +289,14 @@ class KitzWallpaper : WallpaperService() {
             }
         }
 
+        override fun onTouchEvent(event: android.view.MotionEvent) {
+            super.onTouchEvent(event)
+            GlassBubble.poke()
+        }
+
         override fun onVisibilityChanged(v: Boolean) {
             visible = v
+            if (v && !isPreview) GlassBubble.shownWalls.add(this) else GlassBubble.shownWalls.remove(this)
             if (v) {
                 reload()
                 loadBubbles()
@@ -324,6 +331,7 @@ class KitzWallpaper : WallpaperService() {
             if (!isPreview) {
                 GlassBubble.unlisten(this@KitzWallpaper, prefsL)
                 GlassBubble.liveListeners.remove(liveL)
+                GlassBubble.shownWalls.remove(this)
                 if (lockOn) { runCatching { unregisterReceiver(lockR) }; lockOn = false }
                 handler.postDelayed({ GlassWidgets.refreshAll(applicationContext) }, 1500)
             }

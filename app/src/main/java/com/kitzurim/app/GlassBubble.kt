@@ -70,11 +70,20 @@ object GlassBubble {
         poke()
     }
 
-    /** משהו זז על המסך (או שהטפט נהיה גלוי): עוקבים אחרי הנגן בקצב המסך עד שהוא נעצר */
+    /** הטפטים שנראים עכשיו: כל עוד יש כזה, בודקים מדי פעם שהנגן לא זז בלי שאמרו לנו */
+    val shownWalls = java.util.concurrent.CopyOnWriteArraySet<Any>()
+
+    /**
+     * נגעו במסך, משהו זז, או שהטפט נהיה גלוי: עוקבים אחרי הנגן בקצב המסך עד שהוא נעצר.
+     * (מסך הבית מודיע על החלפת דף רק אחרי שהיא נגמרת. לכן הנגיעה בטפט היא שמתחילה את המעקב)
+     */
     fun poke() {
-        until = android.os.SystemClock.uptimeMillis() + 600
-        if (running) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val fast = running && now < until
+        until = now + 600
+        if (fast) return
         running = true
+        ThemeFx.main.removeCallbacks(tick)
         ThemeFx.main.post(tick)
     }
 
@@ -85,8 +94,13 @@ object GlassBubble {
             val before = live
             runCatching { look(s) }
             val now = android.os.SystemClock.uptimeMillis()
-            if (live != before) until = now + 400
-            if (now < until) ThemeFx.main.postDelayed(this, 16) else running = false
+            if (live != before) until = maxOf(until, now + 400)
+            when {
+                now < until -> ThemeFx.main.postDelayed(this, 16)
+                // שקט: בדיקה קלה כמה פעמים בשנייה, רק כשמסך הבית נראה
+                shownWalls.isNotEmpty() -> ThemeFx.main.postDelayed(this, 200)
+                else -> running = false
+            }
         }
     }
 
@@ -121,7 +135,8 @@ object GlassBubble {
         }
         // חיפוש מלא: לא בכל פריים
         val now = android.os.SystemClock.uptimeMillis()
-        if (now - lastWalk < 100) { if (node != null) set(null); return }
+        val gap = if (now >= until) 5000 else if (node != null) 300 else 100
+        if (now - lastWalk < gap) { if (node != null) set(null); return }
         lastWalk = now
         val h = homeOf(s)
         val roots = runCatching { s.windows.mapNotNull { it.root } }.getOrDefault(emptyList()).ifEmpty { listOfNotNull(s.rootInActiveWindow) }
