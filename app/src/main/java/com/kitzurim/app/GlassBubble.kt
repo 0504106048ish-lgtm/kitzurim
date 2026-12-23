@@ -130,8 +130,8 @@ object GlassBubble {
         val (sw, sh) = screen(s)
         val old = node
         if (old != null) {
+            // בדף אחר השאלה נכשלת, אבל זוכרים אותו: ברגע שהדף שלו מתחיל להיכנס למסך הוא שוב עונה
             if (runCatching { old.refresh() }.getOrDefault(false)) visible(old, sw, sh)?.let { set(whole(it, sw)); return }
-            else node = null
         }
         // חיפוש מלא: לא בכל פריים
         val now = android.os.SystemClock.uptimeMillis()
@@ -157,7 +157,7 @@ object GlassBubble {
                     set(whole(r, sw))
                     return
                 }
-                if (node == null) node = n
+                node = n
                 continue
             }
             for (i in 0 until n.childCount) runCatching { n.getChild(i) }.getOrNull()?.let { queue.addLast(it) }
