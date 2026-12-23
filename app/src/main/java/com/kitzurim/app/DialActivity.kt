@@ -1695,7 +1695,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
         Modifier.fillMaxSize().padding(horizontal = 8.dp),
         state = listState,
         // מתחילה מתחת לחיפוש, ובגלילה עוברת מתחתיו
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = if (selecting) 0.dp else topPad),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = if (selecting) 0.dp else topPad, bottom = 92.dp),
     ) {
         // הלשוניות וכפתור הזיהוי: בראש הרשימה, ונגללים יחד איתה
         item { header() }
@@ -1805,6 +1805,8 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                                         // החלון החדש נחתך בתחתית המסך: הרשימה זזה יחד עם הפתיחה, בתנועה אחת
                                         // (קודם חיכתה לסוף הפתיחה ואז גללה, וזה נראה כמו קפיצה)
                                         listScope.launch {
+                                            // מעל כפתור המקלדת, כדי שלא יכסה את הכפתור הכחול של השיחות
+                                            val room = with(cardDensity) { 92.dp.toPx() }
                                             val t0 = androidx.compose.runtime.withFrameNanos { it }
                                             var last = t0
                                             while (last - t0 < (CARD_MS + 200) * 1_000_000L) {
@@ -1814,7 +1816,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                                                 if (open != key) break
                                                 val info = listState.layoutInfo
                                                 val vi = info.visibleItemsInfo.firstOrNull { v -> v.index == idx + 1 } ?: break
-                                                val over = vi.offset + vi.size + 24f - info.viewportEndOffset
+                                                val over = vi.offset + vi.size + room - info.viewportSize.height + info.beforeContentPadding
                                                 if (over > 0f) listState.scrollBy(over * (1f - kotlin.math.exp(-dt / 45f)))
                                             }
                                         }
