@@ -54,89 +54,119 @@ object GlassBubble {
     /** כל הטפטים החיים שמציירים עכשיו (סמסונג יכולה להריץ שניים: מסך הבית ומסך הנעילה) */
     val liveListeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
     private var home: String? = null
-    private var lastLook = 0L
+    private var svc: android.accessibilityservice.AccessibilityService? = null
+    /** הנגן שנמצא: שואלים אותו שוב ושוב איפה הוא (מהיר), במקום לחפש אותו כל פעם מחדש */
+    private var node: android.view.accessibility.AccessibilityNodeInfo? = null
+    /** הגודל המלא: כשהנגן חצי מחוץ למסך אנדרואיד מוסר רק את החלק שרואים */
+    private var fullW = 0
+    private var until = 0L
+    private var running = false
+    private var lastWalk = 0L
 
-    /** אירוע מהמסך: אם זה מסך הבית, מחפשים איפה הנגן עכשיו */
+    /** שירות הנגישות עלה: מחפשים את הנגן מיד, בלי לחכות לתנועה על המסך */
+    fun attach(s: android.accessibilityservice.AccessibilityService) {
+        svc = s
+        node = null
+        poke()
+    }
+
+    /** משהו זז על המסך (או שהטפט נהיה גלוי): עוקבים אחרי הנגן בקצב המסך עד שהוא נעצר */
+    fun poke() {
+        until = android.os.SystemClock.uptimeMillis() + 600
+        if (running) return
+        running = true
+        ThemeFx.main.post(tick)
+    }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            val s = svc
+            if (s == null || !on(s) || liveListeners.isEmpty()) { running = false; return }
+            val before = live
+            runCatching { look(s) }
+            val now = android.os.SystemClock.uptimeMillis()
+            if (live != before) until = now + 400
+            if (now < until) ThemeFx.main.postDelayed(this, 16) else running = false
+        }
+    }
+
     fun onEvent(s: android.accessibilityservice.AccessibilityService, e: android.view.accessibility.AccessibilityEvent) {
-        if (!on(s) || liveListeners.isEmpty()) return
-        val pkg = e.packageName?.toString() ?: return
-        val h = home ?: runCatching {
-            s.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
-        }.getOrNull()?.also { home = it } ?: return
-        if (pkg != h) {
-            // אפליקציה אחרת על המסך: אין נגן לראות
-            if (e.eventType == android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg != "com.android.systemui") set(null)
-            return
-        }
-        val now = android.os.SystemClock.uptimeMillis()
-        if (now - lastLook < 30) return
-        lastLook = now
-        look(s, h)
-        // אחרי שהדף נעצר: עוד בדיקה, למקום הסופי
-        ThemeFx.main.removeCallbacks(again)
-        againFor = s to h
-        ThemeFx.main.postDelayed(again, 250)
+        if (liveListeners.isEmpty() || !on(s)) return
+        svc = s
+        val pkg = e.packageName?.toString()
+        // מסך הבית זז, או שחלון נפתח או נסגר. (אירועים מתוך הווידג'ט עצמו באים בשם של קיצורים)
+        if (pkg == homeOf(s) || e.eventType == android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            e.eventType == android.view.accessibility.AccessibilityEvent.TYPE_WINDOWS_CHANGED) poke()
     }
 
-    private var againFor: Pair<android.accessibilityservice.AccessibilityService, String>? = null
-    private val again = Runnable { againFor?.let { (s, h) -> runCatching { look(s, h) } } }
+    private fun homeOf(c: Context): String? = home ?: runCatching {
+        c.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+    }.getOrNull()?.takeIf { it != "android" }?.also { home = it }
 
-    private fun look(s: android.accessibilityservice.AccessibilityService, h: String) {
-        val roots = runCatching { s.windows.mapNotNull { it.root }.filter { it.packageName?.toString() == h } }.getOrDefault(emptyList())
-            .ifEmpty { listOfNotNull(s.rootInActiveWindow?.takeIf { it.packageName?.toString() == h }) }
-        var found: Rect? = null
+    private fun isPlayer(n: android.view.accessibility.AccessibilityNodeInfo) =
+        n.contentDescription?.toString() == TAG || n.viewIdResourceName == "com.kitzurim.app:id/gm_root"
+
+    private fun visible(n: android.view.accessibility.AccessibilityNodeInfo, sw: Int, sh: Int): Rect? {
+        if (!n.isVisibleToUser) return null
+        val r = Rect(); n.getBoundsInScreen(r)
+        return r.takeIf { it.width() > 2 && it.height() > 20 && it.right > 0 && it.left < sw && it.bottom > 0 && it.top < sh }
+    }
+
+    private fun look(s: android.accessibilityservice.AccessibilityService) {
         val (sw, sh) = screen(s)
-        for (root in roots) {
-            val nodes = (runCatching { root.findAccessibilityNodeInfosByText(TAG) }.getOrNull().orEmpty().filter { it.contentDescription?.toString() == TAG }) +
-                runCatching { root.findAccessibilityNodeInfosByViewId("${s.packageName}:id/gm_root") }.getOrNull().orEmpty()
-            for (n in nodes) {
-                val r = Rect(); n.getBoundsInScreen(r)
-                // רק נגן שבאמת על המסך (לא בדף אחר, לא מגירת האפליקציות)
-                if (!n.isVisibleToUser || r.width() < 20 || r.height() < 20) continue
-                if (r.right <= 0 || r.left >= sw || r.bottom <= 0 || r.top >= sh) continue
-                if (found == null || (live != null && dist(r, live!!) < dist(found, live!!))) found = r
-            }
-            if (found != null) { how = "תיאור"; break }
+        val old = node
+        if (old != null) {
+            if (runCatching { old.refresh() }.getOrDefault(false)) visible(old, sw, sh)?.let { set(whole(it, sw)); return }
+            else node = null
         }
-        // המשגר לא מעביר את התיאור: מוצאים את שם השיר (או "שום דבר לא מתנגן"), ועולים ממנו עד המסגרת של הווידג'ט
-        if (found == null) for (root in roots) {
-            val title = runCatching { GlassWidgets.current(s)?.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) }.getOrNull()?.takeIf { it.isNotBlank() }
-            val texts = listOfNotNull(title, "שום דבר לא מתנגן")
-            val nodes = texts.flatMap { t -> runCatching { root.findAccessibilityNodeInfosByText(t) }.getOrNull().orEmpty() }
-            for (n in nodes) {
-                val box = widgetOf(n, sw, sh) ?: continue
-                val r = Rect(); box.getBoundsInScreen(r)
-                if (r.right <= 0 || r.left >= sw || r.bottom <= 0 || r.top >= sh) continue
-                found = r; how = "שם השיר"; break
+        // חיפוש מלא: לא בכל פריים
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastWalk < 100) { if (node != null) set(null); return }
+        lastWalk = now
+        val h = homeOf(s)
+        val roots = runCatching { s.windows.mapNotNull { it.root } }.getOrDefault(emptyList()).ifEmpty { listOfNotNull(s.rootInActiveWindow) }
+            .filter { if (h != null) it.packageName?.toString() == h else it.packageName?.toString() != s.packageName }
+        // מסך הבית לא בין החלונות (אפליקציה מעליו): הטפט לא נראה, משאירים כמו שהיה
+        if (roots.isEmpty()) { note(s, "מסך הבית לא נמצא (${h ?: "לא ידוע"})"); return }
+        // עוברים בעצמנו על מה שיש במסך הבית. (החיפוש המובנה לפי מזהה לא מוצא ווידג'ט של אפליקציה אחרת)
+        var seen = 0
+        val queue = ArrayDeque(roots)
+        while (queue.isNotEmpty() && seen < 1500) {
+            val n = queue.removeFirst()
+            seen++
+            if (isPlayer(n)) {
+                val r = visible(n, sw, sh)
+                if (r != null) {
+                    node = n
+                    note(s, "נמצא")
+                    set(whole(r, sw))
+                    return
+                }
+                if (node == null) node = n
+                continue
             }
-            if (found != null) break
+            for (i in 0 until n.childCount) runCatching { n.getChild(i) }.getOrNull()?.let { queue.addLast(it) }
         }
-        if (found == null && roots.isNotEmpty()) how = "לא נמצא"
-        if (how != lastHow) { lastHow = how; runCatching { ActivityLog.add(s, "🫧", "בועה: הנגן במסך הבית - $how" + (found?.let { " (${it.left},${it.top} ${it.width()}x${it.height()})" } ?: "")) } }
-        set(found)
+        note(s, "לא בדף הזה ($seen פריטים)")
+        set(null)
     }
 
-    private var how = ""
-    private var lastHow = ""
-
-    /** עולים מהשם של השיר עד המסגרת של הווידג'ט (המארח של המשגר, או המסגרת שלנו) */
-    private fun widgetOf(n: android.view.accessibility.AccessibilityNodeInfo, sw: Int, sh: Int): android.view.accessibility.AccessibilityNodeInfo? {
-        var cur: android.view.accessibility.AccessibilityNodeInfo? = n
-        var best: android.view.accessibility.AccessibilityNodeInfo? = null
-        repeat(8) {
-            val p = cur ?: return best
-            val cls = p.className?.toString().orEmpty()
-            if (p.viewIdResourceName?.endsWith(":id/gm_root") == true || cls.contains("WidgetHostView", true)) return p
-            val r = Rect(); p.getBoundsInScreen(r)
-            // גדול מדי = כבר הדף כולו
-            if (r.width() > sw * 0.98f && r.height() > sh * 0.5f) return best
-            if (r.width() > 40 && r.height() > 40) best = p
-            cur = p.parent
-        }
-        return best
+    /** בזמן החלפת דף: משלימים את החלק שמחוץ למסך, כדי שהבועה תחליק החוצה ולא תימעך */
+    private fun whole(r: Rect, sw: Int): Rect {
+        val cutL = r.left <= 0
+        val cutR = r.right >= sw
+        if (!cutL && !cutR) fullW = r.width()
+        else if (fullW > r.width()) { if (cutR && !cutL) r.right = r.left + fullW else if (cutL && !cutR) r.left = r.right - fullW }
+        return r
     }
 
-    private fun dist(a: Rect, b: Rect) = kotlin.math.abs(a.centerX() - b.centerX()) + kotlin.math.abs(a.centerY() - b.centerY())
+    private val noted = HashSet<String>()
+
+    /** שורה אחת ביומן הפעילות לכל מצב, כדי שאפשר יהיה לראות מה קורה בטלפון */
+    private fun note(c: Context, what: String) {
+        if (!noted.add(what.substringBefore(" ("))) return
+        runCatching { ActivityLog.add(c, "🫧", "בועה: הנגן במסך הבית - $what") }
+    }
 
     private fun set(r: Rect?) {
         if (r != null) liveKnown = true

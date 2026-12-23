@@ -127,7 +127,7 @@ class KitzWallpaper : WallpaperService() {
         }
         private var lockOn = false
 
-        private val liveL: () -> Unit = { handler.post { lastNs = 0L; bubbleMoving = true; vsync() } }
+        private val liveL: () -> Unit = { handler.post { if (!vsyncOn) lastNs = 0L; bubbleMoving = true; vsync() } }
 
         /** איפה לצייר את הבועות */
         private fun shown(): List<RectF> {
@@ -255,7 +255,7 @@ class KitzWallpaper : WallpaperService() {
             cy += (ty - cy) * a
             // הבועה: נצמדת מהר (כמעט מיד) למקום של הנגן
             val wasMoving = bubbleMoving
-            if (bubbleMoving) bubbleMoving = stepBubble(1f - kotlin.math.exp(-dt / 0.05f))
+            if (bubbleMoving) bubbleMoving = stepBubble(1f - kotlin.math.exp(-dt / 0.025f))
             if (moved || wasMoving || isRain(weather?.code)) draw()
             if (animating() || bubbleMoving) vsync()
         }
@@ -296,6 +296,9 @@ class KitzWallpaper : WallpaperService() {
                 if (mode == Wallpapers.MODE_TILT) startSensor() else stopSensor()
                 handler.removeCallbacks(frame); stopVsync()
                 handler.post(frame)
+                // חוזרים למסך הבית: לוקחים את המקום הידוע של הנגן, ובודקים אם הוא זז
+                handler.post(liveL)
+                GlassBubble.poke()
             } else {
                 stopSensor()
                 handler.removeCallbacks(frame); stopVsync()

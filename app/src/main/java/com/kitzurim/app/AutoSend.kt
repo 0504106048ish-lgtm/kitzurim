@@ -105,6 +105,7 @@ class AutoSendService : AccessibilityService() {
         // ערכות נושא: מה שמצויר על המסך (התראות, מסך נעילה, אנימציות, שעון מאחורי הדמות)
         runCatching { ThemeFx.attach(this) }
         runCatching { DepthClock.attach(this) }
+        runCatching { GlassBubble.attach(this) }
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
