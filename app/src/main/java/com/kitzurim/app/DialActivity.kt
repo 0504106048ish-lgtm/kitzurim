@@ -1784,7 +1784,10 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                     Modifier
                         .fillMaxWidth()
                         // לחיצה ארוכה על שיחה: מתחילים לבחור כמה למחיקה. במצב בחירה הקשה מסמנת
+                        // בלי סימון הלחיצה האפור של אנדרואיד: הוא נשאר כמלבן אפור על הכרטיס בזמן הפתיחה והסגירה
                         .combinedClickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
                             onClick = {
                                 if (selecting) {
                                     if (canSel) selected = if (isSel) selected - selKey(e) else selected + selKey(e)
