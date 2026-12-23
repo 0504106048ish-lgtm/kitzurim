@@ -586,7 +586,7 @@ object LivePill {
      * השם (22) והמספר (18) בשורה אחת. שם ארוך: שניהם קטנים יחד, רק כמה שצריך, עד ששניהם נכנסים עם רווח ביניהם.
      * יש גבול תחתון (שם 15), כדי שיישאר קריא: רק שם ארוך מאוד עוד נחתך ב"…"
      */
-    private fun nameRow(ctx: Context, name: String, number: String?): View {
+    private fun nameRow(ctx: Context, name: String, number: String?, numColor: Int = Color.WHITE, onNum: (TextView) -> Unit = {}): View {
         val d = ctx.resources.displayMetrics.density
         val nameV = label(ctx, name, 22f, Color.WHITE, bold = true).apply {
             textDirection = View.TEXT_DIRECTION_RTL
@@ -595,7 +595,7 @@ object LivePill {
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, 0, 0, 0)
         }
-        val numV = if (number.isNullOrBlank()) null else label(ctx, number, 18f, Color.WHITE, bold = true).apply {
+        val numV = if (number.isNullOrBlank()) null else label(ctx, number, 18f, numColor, bold = true).apply {
             textDirection = View.TEXT_DIRECTION_LTR
             setSingleLine(true)
             background = GradientDrawable().apply {
@@ -605,19 +605,24 @@ object LivePill {
             }
             setPadding((10 * d).toInt(), (2 * d).toInt(), (10 * d).toInt(), (2 * d).toInt())
         }
+        numV?.let(onNum)
         val gap = (12 * d).toInt()
         return object : LinearLayout(ctx) {
             private var fitted = -1
+            // "מחייג…" מתחלף בזמן השיחה: מתאימים שוב כשהאורך משתנה
+            private var fittedLen = -1
             override fun onMeasure(w: Int, h: Int) {
                 val room = MeasureSpec.getSize(w) - paddingLeft - paddingRight
-                if (room > 0 && room != fitted) {
+                val len = numV?.text?.length ?: 0
+                if (room > 0 && (room != fitted || len != fittedLen)) {
                     fitted = room
+                    fittedLen = len
                     var k = 1f
                     while (true) {
                         nameV.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f * k)
                         numV?.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * k)
                         val used = nameV.paint.measureText(name) + 2 * d +
-                            (numV?.let { it.paint.measureText(number) + it.paddingLeft + it.paddingRight + gap } ?: 0f)
+                            (numV?.let { it.paint.measureText(it.text.toString()) + it.paddingLeft + it.paddingRight + gap } ?: 0f)
                         if (used <= room || k <= 0.69f) break
                         k -= 0.02f
                     }
@@ -1262,11 +1267,9 @@ object LivePill {
         val ms = menuMs
         menuMs = 5000L
         if (big) {
-            // אותו כרטיס כמו של השיחה הנכנסת: למעלה התמונה והשם (מימין לחור) והזמן (משמאל לו),
+            // אותו כרטיס כמו של השיחה הנכנסת: למעלה התמונה, מתחתיה השם ולידו "מחייג…" או הזמן (כמו המספר בשיחה נכנסת),
             // ומתחת שלושה כפתורים גדולים, מימין לשמאל: רמקול, השתק, נתק
-            who.removeView(time)
-            time.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            time.setTypeface(time.typeface, Typeface.BOLD)
+            var bigTime = time
             val pic = ownCall?.let { c -> runCatching { Calls.photo(s, c) }.getOrNull() }
             val cols = artColors(pic) ?: songColors(shown)
             val btns = LinearLayout(s).apply {
@@ -1281,18 +1284,15 @@ object LivePill {
             // השם גדול בשורה משלו מתחת למצלמה (כמו בכרטיס של השיחה הנכנסת), ומתחת הכפתורים
             val box = LinearLayout(s).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(label(s, shown, 21f, Color.WHITE, bold = true).apply {
-                    textDirection = View.TEXT_DIRECTION_RTL
-                    gravity = Gravity.RIGHT
-                    setSingleLine(true)
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    setPadding((14 * d).toInt(), 0, (14 * d).toInt(), (2 * d).toInt())
-                    setOnClickListener { openFullCall() }
-                }, LinearLayout.LayoutParams(-1, -2))
+                addView(nameRow(s, shown, time.text.toString(), green) { v ->
+                    v.fontFeatureSettings = "tnum"
+                    // "מחייג…": שלוש הנקודות בסוף המילה (הזמן נשאר משמאל לימין)
+                    v.textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
+                    bigTime = v
+                }.apply { setOnClickListener { openFullCall() } }, LinearLayout.LayoutParams(-1, -2))
                 addView(btns, LinearLayout.LayoutParams(-1, -2))
             }
-            show("callmenu", 320, green, ms, onTap = { openFullCall() }, extra = box) { ctx, left, right ->
-                left.addView(time)
+            show("callmenu", 320, green, ms, onTap = { openFullCall() }, extra = box) { ctx, _, right ->
                 right.addView(if (pic != null) avatar(ctx, pic) else letter(ctx, shown, cols.first))
             }
             (bg?.background as? GlassDrawable)?.let { g ->
@@ -1300,7 +1300,7 @@ object LivePill {
                 g.glowB = cols.second
                 g.invalidateSelf()
             }
-            timerText = time
+            timerText = bigTime
             return
         }
         // התפריט הדק (נפתח מהגלולה הקטנה): הקשה עליו מקפלת אותו חזרה, כמו קודם. מסך מלא רק דרך השם
