@@ -174,7 +174,7 @@ object LivePill {
 
     private fun showMessageNow(sender: String, text: String, color: Int, open: PendingIntent?, fromRing: Boolean, msg: LastMsg?, burst: Boolean) {
         val s = NotchOverlay.service ?: return
-        // עוד הודעה באותה שיחה בזמן שהגלולה שלה פתוחה: רק מתעדכנת במקום (המונה עולה), בלי לקפוץ מחדש
+        // עוד הודעה באותה שיחה בזמן שהגלולה שלה פתוחה: רק מתעדכנת במקום, בלי לקפוץ מחדש
         if (burst && kind == "msg" && msg?.key != null && msg.key == shownKey) instantNext = true
         // הצבע של המסגרת: מתוך התמונה של מי ששלח (כל אחד נראה אחרת)
         val photo = msg?.photo

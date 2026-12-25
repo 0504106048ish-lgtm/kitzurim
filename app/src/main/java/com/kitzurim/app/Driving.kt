@@ -221,20 +221,18 @@ class ReplyListener : NotificationListenerService() {
             ic?.loadDrawable(this)?.let { dr -> dr.toBitmap(96, 96) }
         }.getOrNull() else null
         val thumb = if (NotchPrefs.pillPhoto(this)) runCatching { msgPicture(n, last) }.getOrNull() else null
-        // הרבה הודעות ברצף באותה שיחה: גלולה אחת עם מונה, ולא גלולה חדשה שקופצת כל פעם
+        // הרבה הודעות ברצף באותה שיחה: גלולה אחת שמתעדכנת להודעה האחרונה (בלי מספר ההודעות), ולא גלולה חדשה שקופצת כל פעם
         val nowMs = System.currentTimeMillis()
         val prev = burst[sbn.key]
         val count = if (prev != null && nowMs - prev.second < 25_000) prev.first + 1 else 1
         burst[sbn.key] = count to nowMs
         val who = last?.person?.name?.toString()?.takeIf { it.isNotBlank() && isGroup }
         val pillText = when {
-            count > 1 && who != null -> "$count הודעות · $who: $text"
-            count > 1 -> "$count הודעות · $text"
             who != null && !sender.contains(who) -> "$who: $text"
             else -> text
         }
-        val pillTitle = if (isGroup) style?.conversationTitle?.toString()?.takeIf { it.isNotBlank() } ?: sender else sender
-        val m = LastMsg(sender, text, color, n.contentIntent, reply, read, sbn.key, photo, thumb, sbn.packageName)
+        val pillTitle = noCount(if (isGroup) style?.conversationTitle?.toString()?.takeIf { it.isNotBlank() } ?: sender else sender)
+        val m = LastMsg(noCount(sender), text, color, n.contentIntent, reply, read, sbn.key, photo, thumb, sbn.packageName)
         // הכלל: כל הודעה מופיעה בטלפון פעם אחת בלבד.
         // לא ברכב: החלון הקופץ של האפליקציה כבוי, ובטלפון רק הגלולה.
         // ברכב: החלון הקופץ של האפליקציה דלוק (בלי זה הרכב לא מקפיץ אותה), אז אם הוא באמת קפץ בטלפון, בלי גלולה
@@ -288,6 +286,10 @@ class ReplyListener : NotificationListenerService() {
     }
 
     private val shown = HashMap<String, String>()
+
+    /** וואטסאפ מוסיפה לשם "(3 הודעות)": בגלולה מראים רק את השם */
+    private val countRx = Regex("\\s*\\([^()\\d]{0,3}\\d+[^()]*(?:הודעות|messages)[^()]*\\)", RegexOption.IGNORE_CASE)
+    private fun noCount(t: String) = t.replace(countRx, "").trim().ifBlank { t }
 
     /** כמה הודעות הגיעו ברצף בכל שיחה, ומתי האחרונה */
     private val burst = HashMap<String, Pair<Int, Long>>()
