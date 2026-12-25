@@ -29,6 +29,12 @@ object WaNumberCopy {
     private val callWords = listOf("שיח", "קולי", "וידאו", "התקשר", "חיוג", "call", "audio", "video", "voice")
     private val shareWords = listOf("שיתוף", "שתף", "סטטוס", "העבר", "share", "status", "forward")
 
+    /** תפריט של הודעה מסומנת (שלוש הנקודות): כתוב בו "דיווח על <מספר>", אבל לא לחצו על מספר. לא מעתיקים */
+    private val msgMenuWords = listOf(
+        "קוד האבטחה", "קוד אבטחה", "תגובה בהודעה פרטית", "תגובה מהירה", "דיווח על",
+        "security code", "reply privately", "message privately", "quick reply",
+    )
+
     private val worker by lazy { Handler(HandlerThread("wa-number").apply { start() }.looper) }
     private val main = Handler(Looper.getMainLooper())
 
@@ -71,6 +77,9 @@ object WaNumberCopy {
     private fun phones(t: String): List<String> =
         phoneRx.findAll(t.replace(marks, "")).map { m -> m.value.filter { it.isDigit() || it == '+' } }
             .distinctBy { CallerId.key(it) }.toList()
+
+    /** הטקסט הוא המספר עצמו, ולא משפט שיש בו מספר ("דיווח על +972...") */
+    private fun onlyPhone(t: String) = phoneRx.replace(t.replace(marks, ""), "").none { it.isLetterOrDigit() }
 
     private fun roots(s: AccessibilityService, pkg: String): List<AccessibilityNodeInfo> =
         runCatching { s.windows }.getOrNull().orEmpty()
@@ -178,6 +187,8 @@ object WaNumberCopy {
                 list.any { t -> t.length <= 30 && words.any { t.contains(it, ignoreCase = true) } }
             // "שיתוף" בכותרת = תפריט שיתוף. למטה בפרופיל זה סתם כפתור ("שיתוף איש קשר")
             if (has(shareWords, texts.take(3))) continue
+            // תפריט קטן של הודעה: בפרופיל יש תמיד יותר טקסטים וכפתורים
+            if (texts.size <= 10 && has(msgMenuWords)) continue
             val msg = has(msgWords)
             val call = has(callWords)
             // השם או המספר כתובים בראש החלון
@@ -185,7 +196,7 @@ object WaNumberCopy {
             val match = if (!msg && !call) null else candidates.firstOrNull { c ->
                 val k = CallerId.key(c)
                 val saved = Calls.lookup(s, c)?.first?.trim()
-                head.any { t -> phones(t).any { CallerId.key(it) == k } || sameName(t, saved) }
+                head.any { t -> onlyPhone(t) && phones(t).any { CallerId.key(it) == k } || sameName(t, saved) }
             } ?: candidates.singleOrNull()?.takeIf {
                 // בלי התאמה לשם או למספר (שמור אצלך או לא): המספר היחיד שבצ'אט, רק כשלא כתוב בחלון מספר אחר,
                 // ורק אחרי שהחלון הספיק להיטען
