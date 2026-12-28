@@ -74,6 +74,9 @@ internal object CallMorph {
     private var anim: ValueAnimator? = null
     private var gen = 0
 
+    /** מוכן ומצויר, אבל כמעט שקוף לגמרי (לא רואים): ככה הוא מופיע תוך פריים אחד, לפני שהטלפון מתחיל להקטין את המסך בעצמו */
+    private const val READY = 0.01f
+
     /** באמצע פתיחה, עד שמסך השיחה מצויר: הגלולה הקטנה לא חוזרת בינתיים */
     var opening = false
         private set
@@ -122,7 +125,7 @@ internal object CallMorph {
                 setViewTreeSavedStateRegistryOwner(o)
             }
             val v = ComposeView(s).apply {
-                visibility = View.INVISIBLE
+                alpha = READY
                 setContent { KitzurimTheme { CallMorphScreen(m) } }
             }
             r.addView(v, FrameLayout.LayoutParams(-1, -1))
@@ -213,7 +216,6 @@ internal object CallMorph {
         m.from = from
         m.p = 0f
         v.alpha = 1f
-        v.visibility = View.VISIBLE
         // הקשות לא עוברות למה שמתחת בזמן המעבר
         touchable(true)
         whenDrawn(v, g) {
@@ -233,11 +235,10 @@ internal object CallMorph {
         val g = gen
         val v = view ?: return
         touchable(false)
-        v.animate().alpha(0f).setDuration(120).withEndAction {
+        v.animate().alpha(READY).setDuration(120).withEndAction {
             if (g != gen) return@withEndAction
             opening = false
-            v.visibility = View.INVISIBLE
-            v.alpha = 1f
+            v.alpha = READY
             if (!CallActivity.visible) drop()
         }.start()
     }
@@ -254,7 +255,6 @@ internal object CallMorph {
         m.from = null
         m.p = 1f
         v.alpha = 1f
-        v.visibility = View.VISIBLE
         whenDrawn(v, g) {
             shown()
             val go = {
