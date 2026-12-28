@@ -1605,6 +1605,18 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     // רק שורה אחת פתוחה בכל פעם
     var open by remember { mutableStateOf<String?>(null) }
+    val panelH = remember { HashMap<String, Int>() }
+    // הרשימה השתנתה (שיחה חדשה, מחיקה, לשונית אחרת): הכרטיס הפתוח עובר עם השיחה שלו למקום החדש,
+    // ואם היא כבר לא ברשימה הוא נסגר. קודם שאר השורות נשארו מעומעמות כאילו משהו פתוח
+    androidx.compose.runtime.LaunchedEffect(list) {
+        val old = open ?: return@LaunchedEffect
+        fun keyAt(i: Int) = list.getOrNull(i)?.let { "$i|${it.number}|${it.date}" }
+        if (keyAt(old.substringBefore("|").toIntOrNull() ?: -1) == old) return@LaunchedEffect
+        val tail = old.substringAfter("|")
+        val now = list.indexOfFirst { it.date > 0 && "${it.number}|${it.date}" == tail }.takeIf { it >= 0 }?.let { keyAt(it) }
+        if (now != null) panelH[old]?.let { panelH[now] = it }
+        open = now
+    }
     // נבחר איש מהיסטוריית החיפוש: הכרטיס שלו נפתח מיד
     val first = list.firstOrNull()
     androidx.compose.runtime.LaunchedEffect(openFirst, first) {
@@ -1613,7 +1625,6 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
     // מעבר משורה פתוחה לשורה אחרת: הישנה נסגרת מיד והרשימה מפצה, כך שהשורה שלחצת נשארת במקום (בלי קפיצות)
     var instantClose by remember { mutableStateOf<String?>(null) }
     val cardDensity = androidx.compose.ui.platform.LocalDensity.current
-    val panelH = remember { HashMap<String, Int>() }
     val listScope = androidx.compose.runtime.rememberCoroutineScope()
     // הסמל של וואטסאפ נטען מראש ברקע, כדי שפתיחת הכרטיס הראשונה לא תיתקע
     androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { WaLogo.load(ctx) } }
@@ -1681,6 +1692,14 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
         }
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // מעמעמים את שאר השורות רק כשהכרטיס הפתוח באמת נראה במסך (גללו ממנו: הרשימה חוזרת לצבע רגיל)
+    val dimOthers by remember {
+        androidx.compose.runtime.derivedStateOf {
+            val at = open?.substringBefore("|")?.toIntOrNull()
+            val info = listState.layoutInfo
+            at != null && info.visibleItemsInfo.any { it.index == at + 1 && it.offset + it.size > 0 && it.offset < info.viewportEndOffset }
+        }
+    }
     // נגעו בחיפוש: הכרטיס הפתוח נסגר והרשימה חוזרת לראש, שם נמצאות היסטוריית החיפוש והתוצאות
     // (קודם הן נפתחו מעל מה שרואים, והמסך נראה קפוא)
     androidx.compose.runtime.LaunchedEffect(searchOn) {
@@ -1745,7 +1764,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
             // כרטיס פתוח: לבן ומורם (צל כחלחל, קצת גדול יותר), ושאר השורות מתעמעמות קצת.
             // הערכים נקראים רק בזמן המדידה והציור (לא בהרכבה), כדי שכל פריים יהיה קל
             val dimA = androidx.compose.animation.core.animateFloatAsState(
-                if (open != null && !selecting && !isOpen) 0.55f else 1f, androidx.compose.animation.core.tween(CARD_MS), label = "dim",
+                if (dimOthers && !selecting && !isOpen) 0.55f else 1f, androidx.compose.animation.core.tween(CARD_MS), label = "dim",
             )
             val lift = androidx.compose.animation.core.animateFloatAsState(
                 if (isOpen) 1f else 0f,
