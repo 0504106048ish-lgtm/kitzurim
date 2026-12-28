@@ -106,6 +106,7 @@ object NotchOverlay {
         // מסך מסובב: רק הודעות (ושיחות, שעוברות תמיד), כגלולה למעלה באמצע
         if (s.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return kind != "msg"
         if (lockedHidden()) return true
+        if (Aod.active()) return false
         // סטטוס בוואטסאפ, סטורי באינסטגרם וכו' נפתחים במסך מלא, אבל שם כן רוצים לראות התראות
         val locked = s.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
         return fullscreen && !locked && NotchPrefs.hideFullscreen(s) && !preview && currentPackage !in FULLSCREEN_SHOW
@@ -114,7 +115,7 @@ object NotchOverlay {
     /** קיצורים כבוי באפליקציה שפתוחה עכשיו */
     fun offHere(): Boolean {
         val s = service ?: return false
-        return !preview && NotchPrefs.isOffIn(s, currentPackage)
+        return !preview && !Aod.active() && NotchPrefs.isOffIn(s, currentPackage)
     }
 
     /** מסך מלא (סרטון, משחק): מסתירים אם המתג דלוק */

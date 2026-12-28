@@ -48,18 +48,23 @@ object Aod {
     /** הגיעה הודעה: אם המסך כבוי ומותר, בודקים שהטלפון לא בכיס ולא הפוך, ומדליקים */
     fun message(c: Context, show: () -> Unit) {
         if (!NotchPrefs.aodMsg(c) || !NotchPrefs.onLockScreen(c)) return
+        // הגלולה של הודעות כבויה: אין מה להראות, אז לא מדליקים
+        if (!NotchPrefs.pill(c) || !NotchPrefs.pillMessages(c) || NotchOverlay.service == null) return
         val pm = c.getSystemService(PowerManager::class.java) ?: return
-        if (pm.isInteractive) return
         // בזמן שיחה לא מדליקים
         if (LivePill.inCallPill()) return
-        // כבר דולק: רק מחליפים את ההודעה
+        // המסך השחור כבר דולק: הגלולה כבר הוחלפה להודעה החדשה, רק נותנים לה זמן
         AodActivity.current?.let { a ->
-            pending = show
-            a.showNow()
+            if (!sleeping) { pending = show; a.extend(); return }
+            // בדיוק נכבה: מדליקים שוב אחרי שהמסך נכבה עד הסוף
+            main.postDelayed({ message(c, show) }, 900)
             return
         }
+        if (pm.isInteractive) return
         safeToWake(c) { ok ->
             if (!ok) return@safeToWake
+            // הדלקת את המסך בעצמך בינתיים: ההודעה במסך הנעילה, לא מכסים אותו בשחור
+            if (pm.isInteractive || AodActivity.current != null) return@safeToWake
             // הגלולה שנפתחה על המסך הכבוי (ואף אחד לא ראה): סוגרים, כדי שתצא מהמצלמה מחדש כשהמסך נדלק
             LivePill.hide()
             pending = show
@@ -106,6 +111,40 @@ object Aod {
         main.postDelayed({ finish() }, 450)
     }
 
+    /** אנחנו מכבים עכשיו את המסך (ולא לחיצה שלך על כפתור ההדלקה) */
+    internal var sleeping = false
+
+    /** המסך השחור דולק (לא בהדגמה): הגלולה של ההודעה מופיעה תמיד, גם אם האפליקציה שהייתה פתוחה חוסמת גלולות */
+    fun active() = AodActivity.current != null && !demoRun
+
+    /**
+     * לחצת על כפתור ההדלקה בזמן שהמסך השחור דלק. מבחינת הטלפון המסך היה דלוק, אז הלחיצה כיבתה אותו.
+     * אבל אתה רצית לפתוח: מדליקים מיד את מסך הנעילה הרגיל
+     */
+    internal fun wakeForUser(c: Context) {
+        val app = c.applicationContext
+        val pm = app.getSystemService(PowerManager::class.java) ?: return
+        android.util.Log.i("kitz-aod", "power pressed on the black screen: waking")
+        main.postDelayed({
+            runCatching {
+                @Suppress("DEPRECATION")
+                pm.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+                    "kitzurim:wake",
+                ).acquire(1500)
+            }
+        }, 200)
+        // הטלפון לא הרשה להדליק ככה: דרך מסך שקוף שמדליק ונעלם
+        main.postDelayed({
+            if (!pm.isInteractive) runCatching {
+                (NotchOverlay.service ?: app).startActivity(
+                    Intent(app, WakeActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS),
+                )
+            }
+        }, 500)
+    }
+
     /** אחרי כמה שניות: המסך נכבה שוב (נעילה) */
     internal fun sleep() {
         NotchOverlay.service?.let { s ->
@@ -122,24 +161,55 @@ class AodActivity : Activity() {
 
     private val main = Handler(Looper.getMainLooper())
     private var touched = false
+    /** המסך השחור מוצג עכשיו (לא מכוסה בשיחה או במשהו אחר) */
+    private var front = false
+
+    /** המסך באמת נדלק */
+    private var lit = false
+    private var retried = false
+    private var startedLocked = false
+    private val pm by lazy { getSystemService(PowerManager::class.java) }
+    private val km by lazy { getSystemService(android.app.KeyguardManager::class.java) }
+
+    private fun leave() {
+        touched = true
+        main.removeCallbacksAndMessages(null)
+        finish()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
+    }
+
     private val off = Runnable {
         if (touched) return@Runnable
-        finish()
-        overridePendingTransition(0, 0)
-        if (Aod.demoRun) Aod.demoRun = false else Aod.sleep()
+        if (Aod.demoRun) { Aod.demoRun = false; leave(); return@Runnable }
+        // נפתח משהו מעל (שיחה), או שיש שיחה עכשיו: לא מכבים את המסך
+        if (!front || LivePill.inCallPill() || Calls.list.isNotEmpty()) { leave(); return@Runnable }
+        // קודם המסך נכבה ורק אז השחור נסגר, אחרת מסך הנעילה מבזיק לרגע
+        touched = true
+        Aod.sleeping = true
+        Aod.sleep()
+        main.postDelayed({ leave() }, 700)
     }
 
     /** פתחו את הטלפון בזמן שהמסך השחור דלוק: נעלמים בלי לכבות את המסך */
     private val unlocked = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) {
-            touched = true
-            finish()
-        }
+        override fun onReceive(c: Context, i: Intent) = leave()
+    }
+
+    /** המסך כבה בזמן שהשחור דלק, ולא אנחנו כיבינו: לחצת על כפתור ההדלקה */
+    private fun checkPower() {
+        if (touched || !lit || Aod.sleeping || Aod.demoRun || pm?.isInteractive != false) return
+        leave()
+        Aod.wakeForUser(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // הדלקת את המסך בעצמך רגע לפני שהשחור נפתח: לא מכסים את מסך הנעילה
+        if (!Aod.demoRun && pm?.isInteractive == true) { touched = true; finish(); return }
         current = this
+        Aod.sleeping = false
+        startedLocked = km?.isDeviceLocked == true
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -158,11 +228,8 @@ class AodActivity : Activity() {
         // בכיס או הפוך המסך השחור לא נדלק בכלל, אז אין כאן נגיעות בטעות. הקשה על הגלולה פותחת את ההודעה
         root.setOnTouchListener { _: View, e: MotionEvent ->
             if (e.actionMasked == MotionEvent.ACTION_DOWN && !touched) {
-                touched = true
-                main.removeCallbacks(off)
-                main.removeCallbacks(watch)
-                finish()
-                overridePendingTransition(0, 0)
+                Aod.demoRun = false
+                leave()
             }
             true
         }
@@ -175,15 +242,37 @@ class AodActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        showNow()
+        front = true
+        if (!lit && !touched) waitForLight(0)
     }
 
-    /** מראים את ההודעה בגלולה. המסך נכבה כשהגלולה נסגרת (או אחרי 8 שניות לכל היותר) */
-    fun showNow() {
-        main.removeCallbacks(off)
-        main.removeCallbacks(watch)
+    override fun onPause() {
+        front = false
+        checkPower()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        checkPower()
+        super.onStop()
+    }
+
+    /** מחכים שהמסך באמת יידלק (לפעמים לוקח לו רגע), ורק אז מראים. אחרת הגלולה יוצאת ונגמרת על מסך כבוי */
+    private fun waitForLight(tries: Int) {
+        if (touched) return
+        if (pm?.isInteractive == false && tries < 40) { main.postDelayed({ waitForLight(tries + 1) }, 50); return }
+        lit = pm?.isInteractive != false
+        if (!lit) { leave(); return }
         // רגע אחרי שהמסך נדלק, כדי שהגלולה תצויר עליו
         main.postDelayed({ Aod.pending?.invoke() }, 250)
+        extend()
+    }
+
+    /** המסך נכבה כשהגלולה נסגרת (או אחרי 8 שניות לכל היותר). הודעה נוספת: סופרים מחדש */
+    fun extend() {
+        if (touched) return
+        main.removeCallbacks(off)
+        main.removeCallbacks(watch)
         main.postDelayed(watch, 1500)
         main.postDelayed(off, 8000)
     }
@@ -191,6 +280,17 @@ class AodActivity : Activity() {
     /** הגלולה נסגרה: אין מה להראות, אז המסך נכבה מיד (לא נשאר מסך שחור) */
     private val watch = object : Runnable {
         override fun run() {
+            // נפתח בטביעת אצבע (ומסך הנעילה עוד לא הוחלק): רוצים להשתמש בטלפון, לא מכבים
+            if (startedLocked && km?.isDeviceLocked == false) { leave(); return }
+            if (LivePill.showing()) retried = true
+            else if (!retried) {
+                // הגלולה לא הופיעה בכלל: מנסים שוב, ולא מכבים מיד (אחרת המסך רק נדלק ונכבה)
+                retried = true
+                android.util.Log.i("kitz-aod", "pill missing, trying again")
+                Aod.pending?.invoke()
+                main.postDelayed(this, 1200)
+                return
+            }
             if (!LivePill.showing()) {
                 main.removeCallbacks(off)
                 main.postDelayed(off, 250)
@@ -201,7 +301,20 @@ class AodActivity : Activity() {
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(unlocked) }
-        if (current === this) current = null
+        if (current === this) { current = null; Aod.sleeping = false }
         super.onDestroy()
+    }
+}
+
+/** מסך שקוף שרק מדליק את המסך (מסך הנעילה הרגיל) ונעלם */
+class WakeActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        window.decorView.postDelayed({ finish() }, 350)
     }
 }

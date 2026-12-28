@@ -246,7 +246,8 @@ class ReplyListener : NotificationListenerService() {
         // (מסך כבוי: כן, דרך המסך השחור של "הודעה כשהמסך כבוי")
         val screenOn = runCatching { getSystemService(android.os.PowerManager::class.java)?.isInteractive == true }.getOrDefault(false)
         val locked = runCatching { getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true }.getOrDefault(false)
-        if (screenOn && locked) return
+        // המסך השחור של "הודעה כשהמסך כבוי" דולק עכשיו: הודעה נוספת מחליפה את הגלולה שעליו
+        if (screenOn && locked && !Aod.active()) return
         LivePill.showMessage(pillTitle, pillText, color, n.contentIntent, msg = m, burst = count > 1)
         // המסך כבוי: "תמיד מופעל" של קיצורים מדליק לרגע מסך שחור ומראה את ההודעה בגלולה
         Aod.message(this) { LivePill.showMessage(pillTitle, pillText, color, n.contentIntent, msg = m) }

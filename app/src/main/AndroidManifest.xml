@@ -26,6 +26,8 @@
     <!-- מחיקת שיחות מהרשימה -->
     <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- לחיצה על כפתור ההדלקה בזמן המסך השחור: להדליק את מסך הנעילה -->
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
     <!-- אנדרואיד שולח לאפליקציית הטלפון את מספר השיחות שלא נענו רק אם יש לה את ההרשאה הזו -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- עדכונים: בודקים אם יש גרסה חדשה, מורידים אותה ופותחים את ההתקנה -->
@@ -120,6 +122,14 @@
             android:noHistory="true"
             android:launchMode="singleInstance"
             android:taskAffinity="com.kitzurim.app.aod"
+            android:theme="@style/Theme.Kitzurim.Translucent" />
+
+        <activity
+            android:name=".WakeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="com.kitzurim.app.wake"
             android:theme="@style/Theme.Kitzurim.Translucent" />
 
         <!-- שיחות שלא נענו מכמה אנשים: חלון "למי?" מהכפתורים בהתראה -->

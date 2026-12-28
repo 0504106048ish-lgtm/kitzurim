@@ -335,6 +335,7 @@ class KitzInCallService : InCallService() {
 
     override fun onCallRemoved(call: Call) {
         call.unregisterCallback(cb)
+        if (call.details?.disconnectCause?.code == android.telecom.DisconnectCause.MISSED) MissedCalls.noteMissed()
         if (Calls.ringPill === call) {
             Calls.ringPill = null
             LivePill.callNotificationRemoved(Calls.RING_KEY)
@@ -561,6 +562,7 @@ object CallNotif {
 /** הכפתורים שבהתראה של השיחה */
 class CallActionReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, i: Intent) {
+        if (i.action == "missed_seen") { MissedCalls.seen(ctx); return }
         val c = Calls.main() ?: return
         when (i.action) {
             "answer" -> Calls.answer(c)

@@ -32,16 +32,26 @@ object MissedCalls {
     /** מי שהתקשר ולא ענית: שם, מספר, כמה פעמים, ומתי הפעם האחרונה */
     data class Who(val name: String, val number: String, val times: Int, val last: Long)
 
+    // אנדרואיד שולח שוב את אותן שיחות שלא נענו בכל הפעלה של הטלפון. זוכרים מה כבר ראית ועל מה כבר התרענו
+    private fun sp(c: Context) = c.getSharedPreferences("kitz_missed", Context.MODE_PRIVATE)
+    private fun canRead(c: Context) =
+        ContextCompat.checkSelfPermission(c, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
+
+    /** עכשיו הסתיימה שיחה שלא נענתה (לפי השעון של הטלפון מאז ההפעלה). 0 = אין */
+    @Volatile private var justMissed = 0L
+    fun noteMissed() { justMissed = android.os.SystemClock.elapsedRealtime() }
+
     /** השיחות החדשות שלא נענו מיומן השיחות (מהחדשה), מקובצות לפי אדם */
     private fun recent(c: Context, count: Int): List<Who> {
-        if (ContextCompat.checkSelfPermission(c, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) return emptyList()
+        if (!canRead(c)) return emptyList()
+        val after = sp(c).getLong("seen_at", 0L)
         val rows = ArrayList<Pair<String, Long>>()
         runCatching {
             c.contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
                 arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE),
-                "${CallLog.Calls.TYPE} = ? AND ${CallLog.Calls.NEW} = 1",
-                arrayOf(CallLog.Calls.MISSED_TYPE.toString()),
+                "${CallLog.Calls.TYPE} = ? AND ${CallLog.Calls.NEW} = 1 AND ${CallLog.Calls.DATE} > ?",
+                arrayOf(CallLog.Calls.MISSED_TYPE.toString(), after.toString()),
                 "${CallLog.Calls.DATE} DESC",
             )?.use { cur ->
                 while (cur.moveToNext() && rows.size < count.coerceAtLeast(1)) {
@@ -79,12 +89,24 @@ object MissedCalls {
             )
         }
         var people = recent(c, count)
+        // שיחה שלא נענתה ממש עכשיו, או אותן שיחות ישנות שאנדרואיד שלח שוב (למשל אחרי הפעלה מחדש)
+        val fresh = justMissed != 0L && android.os.SystemClock.elapsedRealtime() - justMissed < 60_000
+        if (people.isEmpty() && !fresh && canRead(c)) {
+            // כבר ראית את כולן: בלי התראה ובלי מספר על הסמל
+            nm.cancel(ID)
+            return
+        }
+        val newest = people.maxOfOrNull { it.last } ?: System.currentTimeMillis()
+        val alert = fresh || newest > sp(c).getLong("alert_at", 0L)
+        if (alert) sp(c).edit().putLong("alert_at", newest).apply()
+        justMissed = 0L
+        val total = if (people.isEmpty()) count else people.sumOf { it.times }
         // היומן עוד לא עודכן: לפחות מי שהתקשר אחרון
         if (people.isEmpty() && !number.isNullOrBlank()) {
             val name = Calls.lookup(c, number)?.first ?: CallerId.nameFor(c, number) ?: number
             people = listOf(Who(name, number, 1, System.currentTimeMillis()))
         }
-        val title = if (count == 1) "שיחה שלא נענתה" else "$count שיחות שלא נענו"
+        val title = if (total == 1) "שיחה שלא נענתה" else "$total שיחות שלא נענו"
         val open = PendingIntent.getActivity(
             c, ID,
             Intent(c, DialActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -96,8 +118,12 @@ object MissedCalls {
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
             .setContentIntent(open)
             .setAutoCancel(true)
+            // על אותה שיחה מתריעים פעם אחת. אחרי הפעלה מחדש היא חוזרת בשקט, רק אם עוד לא ראית
+            .setSilent(!alert)
+            // העפת את ההתראה: ראית
+            .setDeleteIntent(CallNotif.pi(c, "missed_seen", 7))
             // המספר שמופיע על הסמל במסך הבית
-            .setNumber(count)
+            .setNumber(total)
             .setBadgeIconType(NotificationCompat.BADGE_ICON_SMALL)
         fun label(w: Who) = if (w.times > 1) "${w.name} (${w.times})" else w.name
         if (people.isNotEmpty()) {
@@ -105,7 +131,7 @@ object MissedCalls {
             // התמונה של מי שהתקשר אחרון (במקום שסמסונג ישים את הסמל של האפליקציה בצד)
             runCatching { b.setLargeIcon(photo(c, people[0].number, people[0].name)) }
             // פתוח: כל אחד בשורה משלו, עם השעה
-            if (people.size > 1 || count > 1) {
+            if (people.size > 1 || total > 1) {
                 val tf = android.text.format.DateFormat.getTimeFormat(c)
                 val st = NotificationCompat.InboxStyle().setBigContentTitle(title)
                 people.take(7).forEach { st.addLine("${label(it)} · ${tf.format(java.util.Date(it.last))}") }
@@ -143,6 +169,7 @@ object MissedCalls {
     /** פתחו את החייגן: ראית, אז ההתראה והמספר על הסמל יורדים */
     @android.annotation.SuppressLint("MissingPermission")
     fun seen(c: Context) {
+        sp(c).edit().putLong("seen_at", System.currentTimeMillis()).apply()
         runCatching { c.getSystemService(NotificationManager::class.java)?.cancel(ID) }
         // גם אנדרואיד מאפס את הספירה (אחרת בשיחה הבאה שלא נענתה הוא היה סופר גם את הישנות)
         runCatching { c.getSystemService(TelecomManager::class.java)?.cancelMissedCallsNotification() }
