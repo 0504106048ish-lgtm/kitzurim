@@ -589,6 +589,7 @@ object LivePill {
     private fun nameRow(ctx: Context, name: String, number: String?, numColor: Int = Color.WHITE, onNum: (TextView) -> Unit = {}): View {
         val d = ctx.resources.displayMetrics.density
         val nameV = label(ctx, name, 22f, Color.WHITE, bold = true).apply {
+            nameText = this
             textDirection = View.TEXT_DIRECTION_RTL
             gravity = Gravity.RIGHT
             setSingleLine(true)
@@ -686,12 +687,50 @@ object LivePill {
     private var smallOnlyUntil = 0L
     private var showSmallNow = false
     private var menuOpen = false
+    /** השם והתמונה שמוצגים עכשיו בגלולה או בכרטיס של השיחה: משם הם עפים למסך השיחה */
+    private var nameText: TextView? = null
+    private var picView: View? = null
+
+    /** איפה הטקסט עצמו נמצא על המסך (בלי הרווח שסביבו) */
+    private fun textRect(t: TextView?): android.graphics.RectF? {
+        val l = t?.layout ?: return null
+        if (!t.isAttachedToWindow || l.lineCount == 0) return null
+        val at = IntArray(2)
+        t.getLocationOnScreen(at)
+        val x = at[0] + t.totalPaddingLeft - t.scrollX
+        val y = (at[1] + t.totalPaddingTop).toFloat()
+        return android.graphics.RectF(x + l.getLineLeft(0), y, x + l.getLineRight(0), y + l.getLineBottom(0)).takeIf { it.width() > 0f }
+    }
+
+    /** המקום של הגלולה (או הכרטיס), השם, הזמן והתמונה על המסך */
+    private fun morphFrom(): MorphFrom? {
+        val b = bg ?: return null
+        if (!b.isAttachedToWindow || b.width == 0 || b.height == 0) return null
+        val at = IntArray(2)
+        fun rect(v: View): android.graphics.RectF {
+            v.getLocationOnScreen(at)
+            return android.graphics.RectF(at[0].toFloat(), at[1].toFloat(), at[0] + v.width * v.scaleX, at[1] + v.height * v.scaleY)
+        }
+        val box = rect(b)
+        val pic = picView?.takeIf { it.isAttachedToWindow && it.width > 0 }?.let { rect(it) }
+        return MorphFrom(
+            box, min(box.height() / 2f, 28 * b.resources.displayMetrics.density),
+            textRect(nameText), nameText?.textSize ?: 1f, textRect(timerText), timerText?.textSize ?: 1f, pic,
+        )
+    }
+
+    /** הכרטיס של השיחה פתוח: מסך השיחה מוכן מראש ברקע (אחרי שהכרטיס סיים להיפתח), ואם לא פתחו אותו הוא מתפנה */
+    private fun prepareCallScreen() {
+        main.postDelayed({ if (menuOpen && kind == "callmenu") CallMorph.prepare() }, 550)
+        main.postDelayed({ CallMorph.dropIfIdle() }, 13_000)
+    }
 
     /** המסגרת שהתרחבה לכל המסך: נשארת עד שמסך השיחה באמת מצויר, ואז נעלמת בהדרגה (בלי רגע שחור) */
     private var growRoot: View? = null
 
     /** מסך השיחה צייר את עצמו: המסגרת שמעליו נמוגה */
     fun callScreenDrawn() {
+        CallMorph.release()
         val r = growRoot ?: return
         growRoot = null
         val wm = NotchOverlay.wm ?: return
@@ -744,6 +783,8 @@ object LivePill {
         if (!demoMode && (!NotchPrefs.pill(s) || !NotchPrefs.pillCalls(s))) return
         // באמצע בליעה למצלמה (מעבר להודעה או ממנה): לא מציירים את השיחה עכשיו
         if (swapping) return
+        // הגלולה בדיוק הופכת למסך השיחה: לא מראים אותה שוב מעליו
+        if (CallMorph.opening) return
         // הודעה, קוד או העתקה מוצגים עכשיו מעל השיחה: מחכים שייסגרו, ואז הסימן של השיחה חוזר לבד
         if (kind == "msg" || kind == "code" || kind == "clip") return
         // מסך השיחה של קיצורים פתוח: אין צורך בגלולה
@@ -840,7 +881,10 @@ object LivePill {
                 }
                 left.addView(tv)
                 timerText = tv
+                nameText = null
+                picView = null
                 if (name != null) right.addView(label(ctx, name, 12f, Color.WHITE, bold = true).apply {
+                    nameText = this
                     // מספר נכתב משמאל לימין (אחרת ה"…" והספרות מתהפכים)
                     textDirection = if (name.none { it.isLetter() }) View.TEXT_DIRECTION_LTR else View.TEXT_DIRECTION_RTL
                 }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = (4 * d).toInt() })
@@ -915,7 +959,7 @@ object LivePill {
         showCallMenu()
         bigMenu = false
         growNext = false
-        if (kind != "callmenu") { menuOpen = false; menuMs = 5000L; hide() }
+        if (kind != "callmenu") { menuOpen = false; menuMs = 5000L; hide() } else prepareCallScreen()
     }
 
     private fun openCallMenu() {
@@ -929,6 +973,7 @@ object LivePill {
         showCallMenu()
         bigMenu = false
         growNext = false
+        prepareCallScreen()
     }
 
     /** מסך השיחה המלא של קיצורים: הגלולה מתרחבת לכל המסך (ההפך ממה שקורה כשיוצאים), ואז הוא נפתח */
@@ -951,6 +996,9 @@ object LivePill {
             Unit
         }
         menuOpen = false
+        // השם והזמן עפים מהכרטיס למקום שלהם במסך, והכפתורים עולים יחד איתם
+        val from = morphFrom()
+        if (from != null && CallMorph.open(from, shown = { removeNow() }, done = open)) return
         if (!morphScreen(grow = true, onEnd = open)) open()
     }
 
@@ -958,8 +1006,35 @@ object LivePill {
      * יוצאים ממסך השיחה (בית או חזור): כל המסך מתכווץ לגלולה הקטנה סביב המצלמה,
      * ואז הגלולה של השיחה נשארת שם.
      */
-    fun shrinkFromScreen() {
+    fun shrinkFromScreen(leave: () -> Unit) {
+        // מסך השיחה כמו שהוא מתכווץ, והשם והזמן חוזרים לגלולה
+        val ok = CallMorph.close(
+            shown = {
+                leave()
+                smallPillNow()
+                window?.alpha = 0f
+                lensReveal = null
+                Lens.cancel()
+            },
+            target = { if (kind == "incall") morphFrom() else null },
+            pillAlpha = { a -> if (kind == "incall") window?.alpha = a },
+            done = { if (kind == "incall") bg?.let { landJelly(it) } },
+        )
+        if (ok) return
+        leave()
         morphScreen(grow = false) {}
+    }
+
+    /** הגלולה הקטנה של השיחה, מיד ובלי אנימציה (גם אם מסך השיחה עוד לא סיים להיסגר) */
+    private fun smallPillNow() {
+        dialSince = SystemClock.elapsedRealtime() - 10_000
+        bigUntil = 0L
+        smallOnlyUntil = SystemClock.elapsedRealtime() + 8000
+        instantNext = true
+        showSmallNow = true
+        inCall(99)
+        showSmallNow = false
+        instantNext = false
     }
 
     /** הגלולה נחתה (אחרי היציאה ממסך השיחה): קפיצה גמישה קטנה, נמעכת ונמתחת ונרגעת */
@@ -1293,7 +1368,7 @@ object LivePill {
                 addView(btns, LinearLayout.LayoutParams(-1, -2))
             }
             show("callmenu", 320, green, ms, onTap = { openFullCall() }, extra = box) { ctx, _, right ->
-                right.addView(if (pic != null) avatar(ctx, pic) else letter(ctx, shown, cols.first))
+                right.addView((if (pic != null) avatar(ctx, pic) else letter(ctx, shown, cols.first)).also { picView = it })
             }
             (bg?.background as? GlassDrawable)?.let { g ->
                 g.glowA = cols.first

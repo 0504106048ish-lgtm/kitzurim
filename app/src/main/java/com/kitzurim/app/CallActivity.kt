@@ -63,6 +63,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -141,9 +143,13 @@ class CallActivity : ComponentActivity() {
             override fun handleOnBackPressed() {
                 if (Calls.main() != null) {
                     // רק אנימציה אחת: המסך מתכווץ לחור. המסך עצמו נעלם מיד, כדי שהטלפון לא יעיף אותו גם לאייקון
-                    if (Calls.state(Calls.main()!!) != Call.STATE_RINGING) { vanish(); LivePill.shrinkFromScreen() }
-                    moveTaskToBack(true)
-                    noSystemAnim()
+                    val leave = {
+                        vanish()
+                        moveTaskToBack(true)
+                        noSystemAnim()
+                    }
+                    if (Calls.state(Calls.main()!!) != Call.STATE_RINGING) LivePill.shrinkFromScreen(leave)
+                    else { moveTaskToBack(true); noSystemAnim() }
                 } else {
                     finishAndRemoveTask()
                 }
@@ -155,7 +161,7 @@ class CallActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val c = Calls.main()
-        if (!preview && c != null && Calls.state(c) != Call.STATE_RINGING) { vanish(); LivePill.shrinkFromScreen() }
+        if (!preview && c != null && Calls.state(c) != Call.STATE_RINGING) LivePill.shrinkFromScreen { vanish() }
     }
 
     /** חזרנו מהשאלה של הטלפון "להפוך לאפליקציית הטלפון?": סוגרים את התצוגה המקדימה */
@@ -197,6 +203,8 @@ class CallActivity : ComponentActivity() {
         updateProximity()
         // המסך הגדול פתוח: ההתראה של השיחה נכנסת בשקט (בלי שורה קופצת למעלה)
         CallNotif.update(this)
+        // היציאה לגלולה מוכנה מראש, כדי שתתחיל מיד ובלי תקיעה
+        window.decorView.postDelayed({ if (visible && Calls.main()?.let { Calls.state(it) } != Call.STATE_RINGING) CallMorph.prepare() }, 900)
         // הגלולה שהתרחבה לכל המסך נמוגה רק אחרי שהמסך הזה באמת צויר (בלי רגע שחור באמצע)
         if (Build.VERSION.SDK_INT >= 29) window.decorView.viewTreeObserver.registerFrameCommitCallback { window.decorView.postDelayed({ LivePill.callScreenDrawn() }, 40) }
         else window.decorView.postDelayed({ LivePill.callScreenDrawn() }, 120)
@@ -361,10 +369,20 @@ private class CallAct(
 )
 
 @Composable
-private fun GlassBg(acc: Pair<Color, Color>, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+private fun GlassBg(acc: Pair<Color, Color>, morph: Morph? = null, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
+            // המעבר מהגלולה: המסך נחתך לצורה שגדלה ממנה
+            .then(if (morph == null) Modifier else Modifier.graphicsLayer {
+                val p = morph.p
+                val b = morph.from
+                if (b != null && p < 0.999f) {
+                    fun mix(from: Float, to: Float) = from + (to - from) * p
+                    shape = MorphShape(mix(b.box.left, 0f), mix(b.box.top, 0f), mix(b.box.right, size.width), mix(b.box.bottom, size.height), mix(b.radius, 40.dp.toPx()))
+                    clip = true
+                }
+            })
             .background(Color(0xFF0B0D13))
             .drawBehind {
                 // הילה בצבע הראשון למעלה בצד אחד, והשני למטה בצד השני
@@ -382,9 +400,68 @@ private fun GlassBg(acc: Pair<Color, Color>, content: @Composable androidx.compo
                         radius = size.width * 1.1f,
                     ),
                 )
+                // ליד הגלולה: בצבע הכהה שלה, והצבעים של המסך נכנסים בהדרגה
+                if (morph != null) {
+                    val a = 1f - morph.p / 0.45f
+                    if (a > 0f) drawRect(Color(0xFF14171F), alpha = a.coerceAtMost(1f))
+                }
             },
         content = content,
     )
+}
+
+/** מלבן מעוגל בתוך המסך (הצורה שגדלה מהגלולה) */
+private class MorphShape(val l: Float, val t: Float, val r: Float, val b: Float, val rad: Float) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: LayoutDirection, density: androidx.compose.ui.unit.Density) =
+        androidx.compose.ui.graphics.Outline.Rounded(
+            androidx.compose.ui.geometry.RoundRect(l, t, r, b, androidx.compose.ui.geometry.CornerRadius(rad.coerceAtMost(minOf(r - l, b - t) / 2f))),
+        )
+}
+
+/** עף מהמקום שלו בגלולה (from) אל המקום הרגיל שלו במסך. startScale: כמה קטן הוא בגלולה */
+@Composable
+private fun Modifier.flyFrom(morph: Morph?, from: (MorphFrom) -> android.graphics.RectF?, startScale: androidx.compose.ui.unit.Density.(MorphFrom) -> Float): Modifier {
+    if (morph == null) return this
+    val home = remember { arrayOf(androidx.compose.ui.geometry.Offset.Zero) }
+    return this
+        .onGloballyPositioned { home[0] = it.positionInRoot() + androidx.compose.ui.geometry.Offset(it.size.width / 2f, it.size.height / 2f) }
+        .graphicsLayer {
+            val p = morph.p
+            val f = morph.from
+            val r = f?.let(from)
+            if (f == null || p >= 1f) return@graphicsLayer
+            if (r == null) {
+                // אין אותו בגלולה: יורד מכיוונה ומתבהר
+                alpha = p
+                translationY = -85.dp.toPx() * (1f - p)
+                val s = 0.15f + 0.85f * p
+                scaleX = s
+                scaleY = s
+                return@graphicsLayer
+            }
+            translationX = (r.centerX() - home[0].x) * (1f - p)
+            translationY = (r.centerY() - home[0].y) * (1f - p)
+            val s0 = startScale(f)
+            val s = s0 + (1f - s0) * p
+            scaleX = s
+            scaleY = s
+        }
+}
+
+/** מגיע יחד עם התנועה: מתבהר וזז למקום מ-dy */
+private fun Modifier.slideIn(morph: Morph?, dy: androidx.compose.ui.unit.Dp): Modifier =
+    if (morph == null) this else graphicsLayer {
+        val p = morph.p
+        if (morph.from != null && p < 1f) {
+            alpha = p
+            translationY = dy.toPx() * (1f - p)
+        }
+    }
+
+/** מסך השיחה כמו שהוא, לתמונה שעפה בין הגלולה למסך (CallMorph) */
+@Composable
+internal fun CallMorphScreen(m: Morph) {
+    CallScreenUi(Calls.main(), Calls.version, m)
 }
 
 /** שני צבעים לאיש קשר: מהתמונה שלו, ואם אין תמונה אז זוג קבוע לפי השם (תמיד אותו צבע לאותו אדם) */
@@ -422,7 +499,7 @@ private fun NeonBg(content: @Composable androidx.compose.foundation.layout.BoxSc
 /** שיחה אמיתית */
 @Suppress("DEPRECATION")
 @Composable
-private fun CallScreenUi(c: Call?, version: Int) {
+private fun CallScreenUi(c: Call?, version: Int, morph: Morph? = null) {
     val ctx = LocalContext.current
     if (c == null) {
         // אין מסך "השיחה הסתיימה": רק הרקע, לרגע, עד שהמסך נסגר
@@ -434,8 +511,11 @@ private fun CallScreenUi(c: Call?, version: Int) {
     val name = remember(c, version) { Calls.name(ctx, c).let { n -> if (n.any { it in 'א'..'ת' }) n else "\u2066" + n + "\u2069" } }
     val number = remember(c) { Calls.number(c) }
     // התמונה נטענת ברקע, כדי שהמסך ייפתח מיד (בלי רגע שחור עד שהתמונה מוכנה)
-    val photo by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, c) {
+    val photo by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(CallShared.photo.takeIf { CallShared.photoOf === c }, c) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Calls.photo(ctx, c) }
+        // נשמרת, כדי שהמסך הבא ייפתח ישר איתה (בלי שהאות תתחלף לתמונה)
+        CallShared.photo = value
+        CallShared.photoOf = c
     }
     val ringing = st == Call.STATE_RINGING
     // הקלטת שיחה: רק אם הודלקה בהגדרות (ושם כבר נבדק שהטלפון מאפשר)
@@ -525,7 +605,7 @@ private fun CallScreenUi(c: Call?, version: Int) {
             silence = { Calls.silence(ctx) },
         )
     }
-    CallFace(view, act)
+    CallFace(view, act, morph = morph, keypadState = CallShared.keypad)
 }
 
 /** תצוגה מקדימה: שיחה לדוגמא, כדי לראות איך זה ייראה לפני שמפעילים */
@@ -617,17 +697,21 @@ private fun PreviewScreen(onEnable: () -> Unit, onClose: () -> Unit) {
 
 /** המסך עצמה: אותו עיצוב לשיחה אמיתית ולתצוגה המקדימה */
 @Composable
-private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp = 70.dp) {
-    var keypad by remember { mutableStateOf(false) }
+private fun CallFace(
+    v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp = 70.dp, morph: Morph? = null,
+    keypadState: androidx.compose.runtime.MutableState<Boolean> = remember { mutableStateOf(false) },
+) {
+    var keypad by keypadState
     // שיחה נכנסת (גם שיחה ממתינה באמצע שיחה): המקלדת נסגרת לבד, כדי שכפתורי ענה ודחה יופיעו במקומם ולא יידחקו למטה
     androidx.compose.runtime.LaunchedEffect(v.ringing) { if (v.ringing) keypad = false }
     // "חזור" כשהמקלדת פתוחה: רק סוגר את המקלדת ונשארים במסך השיחה
-    androidx.activity.compose.BackHandler(enabled = keypad) { keypad = false }
+    if (morph == null) androidx.activity.compose.BackHandler(enabled = keypad) { keypad = false }
     // זכוכית בצבעי איש הקשר: רקע כהה עם הילה בשני צבעים (מהתמונה שלו, או צבעים קבועים לפי השם)
     val acc = remember(v.name, v.photo) { contactColors(v.name, v.photo) }
     // כניסה רכה: הכול מופיע יחד ומיד, עולה קצת למעלה ומתבהר (בלי רקע שחור שמחכה לכפתורים)
-    val appear = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { appear.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
+    // נפתח מהגלולה: הכול כבר במקום, כי התמונה שמעל הסתיימה בדיוק ככה
+    val appear = remember { Animatable(if (morph != null || CallMorph.opening) 1f else 0f) }
+    LaunchedEffect(Unit) { if (appear.value < 1f) appear.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
     // הסדר של הכפתורים: כל אחד מסדר לעצמו בהגדרות ("סידור הכפתורים במסך השיחה")
     val ctx = LocalContext.current
     val order = remember { CallButtons.load(ctx) }
@@ -672,7 +756,13 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
             "bt" -> if (v.hasBluetooth) CapBtn(CallIcons.bluetooth, "בלוטוס", v.bluetoothOn) { act.bluetooth() }
         }
     }
-    GlassBg(acc) {
+    val navBottom = if (morph != null) with(LocalDensity.current) { morph.navPx.toDp() }
+        else androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    if (morph == null) {
+        val px = with(LocalDensity.current) { navBottom.roundToPx() }
+        androidx.compose.runtime.SideEffect { if (px > 0) CallShared.navPx = px }
+    }
+    GlassBg(acc, morph) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -715,9 +805,9 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
             @Composable
             fun Details(align: TextAlign) {
                 if (v.number != null && v.number != v.name) {
-                    if (!numericName) Text(shownNumber ?: v.number, color = Color.White.copy(alpha = 0.6f), fontSize = 16.sp, textAlign = align, modifier = Modifier.padding(top = 4.dp), style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
-                    if (v.spam) Text("⚠️ ספאם לפי ${v.idSource}", color = Color(0xFFFF6B6B), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = align, modifier = Modifier.padding(top = 2.dp))
-                    else if (v.fromTruecaller) Text("זוהה ע״י ${v.idSource}", color = Color(0xFF64B5F6), fontSize = 12.sp, textAlign = align, modifier = Modifier.padding(top = 2.dp))
+                    if (!numericName) Text(shownNumber ?: v.number, color = Color.White.copy(alpha = 0.6f), fontSize = 16.sp, textAlign = align, modifier = Modifier.slideIn(morph, (-60).dp).padding(top = 4.dp), style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
+                    if (v.spam) Text("⚠️ ספאם לפי ${v.idSource}", color = Color(0xFFFF6B6B), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = align, modifier = Modifier.slideIn(morph, (-60).dp).padding(top = 2.dp))
+                    else if (v.fromTruecaller) Text("זוהה ע״י ${v.idSource}", color = Color(0xFF64B5F6), fontSize = 12.sp, textAlign = align, modifier = Modifier.slideIn(morph, (-60).dp).padding(top = 2.dp))
                 }
             }
             if (v.ringing) {
@@ -730,6 +820,7 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                 // בשיחה ובחיוג: התמונה למעלה, מתחתיה השם גדול באמצע, ומתחתיו הזמן בירוק (המקלדת פתוחה: בלי התמונה)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !keypad,
+                    modifier = Modifier.flyFrom(morph, { it.pic }) { (it.pic?.height() ?: 0f) / 84.dp.toPx() },
                     enter = androidx.compose.animation.fadeIn(tween(260)) + androidx.compose.animation.expandVertically(tween(300)),
                     exit = androidx.compose.animation.fadeOut(tween(180)) + androidx.compose.animation.shrinkVertically(tween(280)),
                 ) {
@@ -746,7 +837,7 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                     lineHeight = (shownNameSize + 4).sp,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     style = nameStyle,
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.padding(top = 8.dp).flyFrom(morph, { it.name }) { it.namePx / shownNameSize.sp.toPx() },
                 )
                 // זמן השיחה (או "מחייג…" / "בהמתנה"): בירוק מתחת לשם
                 Text(
@@ -756,7 +847,7 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                     fontWeight = FontWeight.SemiBold,
                     style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                     maxLines = 1,
-                    modifier = Modifier.padding(top = 2.dp),
+                    modifier = Modifier.padding(top = 2.dp).flyFrom(morph, { it.time }) { it.timePx / (if (keypad) 17.sp else 20.sp).toPx() },
                 )
                 if (!keypad) Details(TextAlign.Center)
                 Spacer(Modifier.height(6.dp))
@@ -774,6 +865,7 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                 }
                 androidx.compose.foundation.layout.Row(
                     Modifier
+                        .slideIn(morph, (-40).dp)
                         .padding(top = 10.dp, bottom = 6.dp, start = 28.dp, end = 28.dp)
                         .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
                         .background(Color.White.copy(alpha = 0.10f))
@@ -809,7 +901,7 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
             if (!v.ringing) {
                 // המקלדת סגורה: מה שכבר הוקש בשיחה מופיע בקטן (הקשה פותחת שוב את המקלדת)
                 val typed = act.typed()
-                androidx.compose.animation.AnimatedVisibility(visible = !keypad && typed.isNotEmpty()) {
+                androidx.compose.animation.AnimatedVisibility(visible = !keypad && typed.isNotEmpty(), modifier = Modifier.slideIn(morph, (-30).dp)) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
                             "⌨ ${typed.takeLast(20)}",
@@ -868,13 +960,13 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                     SlideAnswerDecline(onAnswer = { act.answer() }, onDecline = { act.reject() })
                 }
                 // תמיד מעל שורת הניווט של הטלפון, כמו במסך השיחה עצמה
-                val navRing = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                Spacer(Modifier.height(navRing + 30.dp))
+                Spacer(Modifier.height(navBottom + 30.dp))
             } else {
                 // המקלדת נפתחת מעל הכפתורים (נפרשת למעלה ומתבהרת, והמקשים מופיעים אחד אחרי השני),
                 // כך שהשתקה ורמקול תמיד נשארים גלויים מתחתיה
                 androidx.compose.animation.AnimatedVisibility(
                     visible = keypad,
+                    modifier = Modifier.slideIn(morph, 70.dp),
                     enter = androidx.compose.animation.fadeIn(tween(240)) +
                         androidx.compose.animation.expandVertically(tween(340, easing = FastOutSlowInEasing), expandFrom = Alignment.Bottom) +
                         androidx.compose.animation.scaleIn(tween(340, easing = FastOutSlowInEasing), initialScale = 0.92f),
@@ -893,6 +985,7 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                 // למעלה: המתנה, הוסף שיחה, הקלט (נעלמים כשהמקלדת פתוחה)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !keypad,
+                    modifier = Modifier.slideIn(morph, 70.dp),
                     enter = androidx.compose.animation.fadeIn(tween(240)) + androidx.compose.animation.expandVertically(tween(300)),
                     exit = androidx.compose.animation.fadeOut(tween(140)) + androidx.compose.animation.shrinkVertically(tween(260)),
                 ) {
@@ -905,6 +998,7 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                 }
                 androidx.compose.animation.AnimatedContent(
                     targetState = keypad,
+                    modifier = Modifier.slideIn(morph, 105.dp),
                     transitionSpec = {
                         (androidx.compose.animation.fadeIn(tween(260, 80)) + androidx.compose.animation.scaleIn(tween(300, easing = FastOutSlowInEasing), initialScale = 0.9f)) togetherWith
                             androidx.compose.animation.fadeOut(tween(140))
@@ -954,8 +1048,7 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
                 }
                 // הכפתורים קצת יותר למעלה, נוח יותר לאגודל (עם המקלדת פחות, שיהיה לה מקום)
                 // תמיד מעל שורת הניווט של הטלפון (הכפתורים למטה): אחרת הניתוק נדחק לתוך העיגול של מסך הבית
-                val nav = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                val bottom by androidx.compose.animation.core.animateDpAsState(nav + if (keypad) 18.dp else 56.dp, tween(300), label = "bottom")
+                val bottom by androidx.compose.animation.core.animateDpAsState(navBottom + if (keypad) 18.dp else 56.dp, tween(300), label = "bottom")
                 Spacer(Modifier.height(bottom))
             }
         }
@@ -966,10 +1059,11 @@ private fun CallFace(v: CallView, act: CallAct, top: androidx.compose.ui.unit.Dp
 @Composable
 private fun Avatar(name: String, photo: android.graphics.Bitmap?, sizeDp: Int, breathing: Boolean, acc: Pair<Color, Color>) {
     // כשמצלצל: גלים בצבע של איש הקשר יוצאים מהתמונה כל הזמן, כמו טבעות במים
-    val t = rememberInfiniteTransition(label = "waves")
-    val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2200, easing = androidx.compose.animation.core.LinearEasing)), label = "p")
     Box(Modifier.size((sizeDp + 34).dp), contentAlignment = Alignment.Center) {
+        // (רק כשמצלצל: בשיחה עצמה לא צריך לצייר את המסך כל הזמן)
         if (breathing) {
+            val t = rememberInfiniteTransition(label = "waves")
+            val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2200, easing = androidx.compose.animation.core.LinearEasing)), label = "p")
             for (k in 0 until 3) {
                 val f = (p + k / 3f) % 1f
                 Box(

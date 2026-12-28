@@ -354,6 +354,8 @@ class KitzInCallService : InCallService() {
             CallRecorder.stop(this)
             CallNotif.cancel(this)
             LivePill.callEnded()
+            CallMorph.drop()
+            CallShared.clear()
         } else {
             CallNotif.update(this)
         }
@@ -381,6 +383,8 @@ class KitzInCallService : InCallService() {
         Proximity.update(this)
         CallNotif.cancel(this)
         LivePill.callEnded()
+        CallMorph.drop()
+        CallShared.clear()
         super.onDestroy()
     }
 }
