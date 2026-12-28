@@ -75,7 +75,7 @@ internal object CallMorph {
     private var gen = 0
 
     /** מוכן ומצויר, אבל כמעט שקוף לגמרי (לא רואים): ככה הוא מופיע תוך פריים אחד, לפני שהטלפון מתחיל להקטין את המסך בעצמו */
-    private const val READY = 0.01f
+    private const val READY = 0.004f
 
     /** באמצע פתיחה, עד שמסך השיחה מצויר: הגלולה הקטנה לא חוזרת בינתיים */
     var opening = false
