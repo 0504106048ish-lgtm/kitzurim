@@ -711,7 +711,14 @@ object LivePill {
             v.getLocationOnScreen(at)
             return android.graphics.RectF(at[0].toFloat(), at[1].toFloat(), at[0] + v.width * v.scaleX, at[1] + v.height * v.scaleY)
         }
-        val box = rect(b)
+        // הגלולה הקטנה: הרקע שלה רק נמתח עכשיו מהחור, אז לוקחים את הגודל הסופי (של מה שבתוכה)
+        val row = pill?.takeIf { kind == "incall" && it.width > 0 }
+        val box = if (row != null) {
+            row.rootView.getLocationOnScreen(at)
+            val x = (at[0] + row.left).toFloat()
+            val y = (at[1] + row.top).toFloat()
+            android.graphics.RectF(x, y, x + row.width, y + row.height)
+        } else rect(b)
         val pic = picView?.takeIf { it.isAttachedToWindow && it.width > 0 }?.let { rect(it) }
         return MorphFrom(
             box, min(box.height() / 2f, 28 * b.resources.displayMetrics.density),
