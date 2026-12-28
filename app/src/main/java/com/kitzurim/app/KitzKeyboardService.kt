@@ -46,10 +46,6 @@ import androidx.core.content.FileProvider
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
-import com.google.mlkit.common.model.DownloadConditions
-import com.google.mlkit.nl.translate.TranslateLanguage
-import com.google.mlkit.nl.translate.Translation
-import com.google.mlkit.nl.translate.TranslatorOptions
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
@@ -62,7 +58,7 @@ import kotlin.math.sin
 
 /**
  * המקלדת של קיצורים: עברית ואנגלית, מספרים וסימנים, הצעות מילים שלומדות מה שאתה כותב,
- * לוח הדבקה עם צילומי מסך, ותרגום בטלפון עצמו.
+ * לוח הדבקה עם צילומי מסך.
  */
 class KitzKeyboardService : InputMethodService() {
     private val main = Handler(Looper.getMainLooper())
@@ -75,7 +71,6 @@ class KitzKeyboardService : InputMethodService() {
     private val stripBtns = ArrayList<TextView>()
     private var theme: KbTheme = KitzKeyboard.themes[0]
     private var password = false
-    private var busy = false
 
     // ---- מילים שנלמדו ----
     private val words = HashMap<String, Int>()
@@ -130,7 +125,6 @@ class KitzKeyboardService : InputMethodService() {
                 startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
-        stripBtns += btn("🌍") { translate() }
         stripBtns += btn("📋") { toggleClips() }
         stripBtns.forEach { strip.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
         repeat(3) {
@@ -270,7 +264,7 @@ class KitzKeyboardService : InputMethodService() {
     }
 
     private fun updateSuggestions() {
-        if (busy || sugViews.isEmpty()) return
+        if (sugViews.isEmpty()) return
         val list = if (password) emptyList() else suggest(currentWord())
         sugViews.forEachIndexed { i, t ->
             t.text = list.getOrNull(i) ?: ""
@@ -293,7 +287,7 @@ class KitzKeyboardService : InputMethodService() {
     }
 
     private fun pickSuggestion(word: String) {
-        if (word.isBlank() || busy) return
+        if (word.isBlank()) return
         val ic = currentInputConnection ?: return
         val cur = currentWord()
         ic.beginBatchEdit()
@@ -504,72 +498,6 @@ class KitzKeyboardService : InputMethodService() {
                 else showClips(false)
             }
         }.start()
-    }
-
-    // =================== תרגום ===================
-
-    private fun status(text: String?) {
-        if (text == null) {
-            busy = false
-            updateSuggestions()
-            return
-        }
-        busy = true
-        sugViews.forEachIndexed { i, t ->
-            t.text = if (i == 1) text else ""
-            t.setTextColor(theme.accent)
-        }
-    }
-
-    /** מתרגם עברית ↔ אנגלית את מה שמסומן, או את מה שכתוב לפני הסמן */
-    private fun translate() {
-        if (busy) return
-        val ic = currentInputConnection ?: return
-        val selected = ic.getSelectedText(0)?.toString()
-        val useSel = !selected.isNullOrBlank()
-        val text = if (useSel) selected!! else ic.getTextBeforeCursor(1000, 0)?.toString() ?: ""
-        if (text.isBlank()) {
-            Toast.makeText(this, "אין מה לתרגם", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val hebrew = text.any { it in '֐'..'׿' }
-        val opts = TranslatorOptions.Builder()
-            .setSourceLanguage(if (hebrew) TranslateLanguage.HEBREW else TranslateLanguage.ENGLISH)
-            .setTargetLanguage(if (hebrew) TranslateLanguage.ENGLISH else TranslateLanguage.HEBREW)
-            .build()
-        val tr = Translation.getClient(opts)
-        status("מוריד מילון…")
-        fun fail(msg: String) {
-            tr.close()
-            status(null)
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-        }
-        tr.downloadModelIfNeeded(DownloadConditions.Builder().build())
-            .addOnSuccessListener {
-                status("מתרגם…")
-                tr.translate(text)
-                    .addOnSuccessListener { out ->
-                        tr.close()
-                        status(null)
-                        val now = currentInputConnection ?: return@addOnSuccessListener
-                        now.beginBatchEdit()
-                        if (useSel) {
-                            now.commitText(out, 1)
-                        } else {
-                            // מוודאים שהטקסט לא השתנה בינתיים
-                            val again = now.getTextBeforeCursor(1000, 0)?.toString() ?: ""
-                            if (again == text) {
-                                now.deleteSurroundingText(text.length, 0)
-                                now.commitText(out, 1)
-                            } else {
-                                Toast.makeText(this, "הטקסט השתנה, נסה שוב", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                        now.endBatchEdit()
-                    }
-                    .addOnFailureListener { fail("התרגום לא הצליח") }
-            }
-            .addOnFailureListener { fail("לא הצלחתי להוריד את המילון (צריך אינטרנט)") }
     }
 }
 

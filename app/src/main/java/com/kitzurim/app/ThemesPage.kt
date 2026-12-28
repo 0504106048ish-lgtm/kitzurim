@@ -332,7 +332,7 @@ private fun KeyboardSection(onChanged: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Section {
         Title("⌨️ מקלדת")
-        Hint("עברית ואנגלית, ${KitzKeyboard.themes.size} עיצובים, אנימציה בפתיחה, תרגום בטלפון עצמו, לוח הדבקה עם צילומי מסך, והצעות שלומדות את המילים שלך.")
+        Hint("עברית ואנגלית, ${KitzKeyboard.themes.size} עיצובים, אנימציה בפתיחה, לוח הדבקה עם צילומי מסך, והצעות שלומדות את המילים שלך.")
         val on = KitzKeyboard.enabled(ctx)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (on) "✓ המקלדת מופעלת" else "המקלדת עוד לא מופעלת", Modifier.weight(1f), color = scheme.onSurfaceVariant, fontSize = 13.sp)
