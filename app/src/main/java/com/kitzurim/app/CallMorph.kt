@@ -257,17 +257,28 @@ internal object CallMorph {
         v.visibility = View.VISIBLE
         whenDrawn(v, g) {
             shown()
-            run(g, 1f, 0f, 380, PathInterpolator(0.4f, 0f, 0.3f, 1f), { p ->
-                target()?.let { m.from = it }
-                // בסוף הגלולה האמיתית מתבהרת במקום התמונה
-                val k = (p / 0.1f).coerceIn(0f, 1f)
-                v.alpha = k
-                pillAlpha(1f - k)
-            }) {
-                pillAlpha(1f)
-                done()
-                drop()
+            val go = {
+                run(g, 1f, 0f, 380, PathInterpolator(0.4f, 0f, 0.3f, 1f), { p ->
+                    target()?.let { m.from = it }
+                    // בסוף הגלולה האמיתית מתבהרת במקום התמונה
+                    val k = (p / 0.1f).coerceIn(0f, 1f)
+                    v.alpha = k
+                    pillAlpha(1f - k)
+                }) {
+                    pillAlpha(1f)
+                    done()
+                    drop()
+                }
             }
+            // מתחילים להתכווץ רק כשיודעים לאן: הגלולה הקטנה כבר מסודרת במקום שלה (פריים או שניים)
+            var tries = 0
+            fun await() {
+                if (g != gen) return
+                val t = target()
+                if (t != null) m.from = t
+                if (t != null || ++tries > 20) go() else v.postOnAnimation { await() }
+            }
+            await()
         }
         return true
     }

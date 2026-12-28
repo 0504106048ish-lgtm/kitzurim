@@ -400,10 +400,10 @@ private fun GlassBg(acc: Pair<Color, Color>, morph: Morph? = null, content: @Com
                         radius = size.width * 1.1f,
                     ),
                 )
-                // ליד הגלולה: בצבע הכהה שלה, והצבעים של המסך נכנסים בהדרגה
+                // ליד הגלולה: כהה בגוון של איש הקשר (כמו הכרטיס), והצבעים של המסך נכנסים בהדרגה
                 if (morph != null) {
                     val a = 1f - morph.p / 0.45f
-                    if (a > 0f) drawRect(Color(0xFF14171F), alpha = a.coerceAtMost(1f))
+                    if (a > 0f) drawRect(androidx.compose.ui.graphics.lerp(Color(0xFF14171F), acc.first, 0.35f), alpha = a.coerceAtMost(1f))
                 }
             },
         content = content,

@@ -1346,7 +1346,8 @@ object LivePill {
             // ומתחת שלושה כפתורים גדולים, מימין לשמאל: רמקול, השתק, נתק
             var bigTime = time
             val pic = ownCall?.let { c -> runCatching { Calls.photo(s, c) }.getOrNull() }
-            val cols = artColors(pic) ?: songColors(shown)
+            // אותם צבעים כמו במסך השיחה, כדי שהעיגול לא יחליף צבע כשהוא עף אליו
+            val cols = contactArgb(shown, pic)
             val btns = LinearLayout(s).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
