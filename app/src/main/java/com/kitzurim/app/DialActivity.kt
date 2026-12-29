@@ -450,8 +450,19 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
     var pick by remember { mutableStateOf<PhoneEntry?>(null) }
     // אחרי מחיקת שיחה: טוענים את הרשימה מחדש
     var changed by remember { mutableIntStateOf(0) }
-    val recents = remember(reload, changed) { PhoneBook.recents(ctx) }
     val contacts = remember(reload) { PhoneBook.contacts(ctx) }
+    // המספרים ששמורים באנשי הקשר, והשמות שלהם. בלי הרשאה לאנשי הקשר אי אפשר לדעת מי שמור (null)
+    val savedNames = remember(contacts) {
+        if (contacts.isEmpty()) null
+        else contacts.filter { CallerId.key(it.number) != null }.groupBy({ CallerId.key(it.number)!! }, { it.name })
+    }
+    // מי ששמור מופיע בשם שבאנשי הקשר (גם מיד אחרי "הוספה", כשביומן עוד רשום השם שזוהה)
+    val recents = remember(reload, changed) {
+        PhoneBook.recents(ctx).map { e ->
+            val names = savedNames?.get(CallerId.key(e.number))
+            if (names == null || e.name in names) e else e.copy(name = names.first())
+        }
+    }
     val missed = remember(recents) { recents.filter { it.type == CallLog.Calls.MISSED_TYPE } }
     // מספר הפתיחה (מקישור / "חזור" מהתראה) נכנס למקלדת רק בפעם הראשונה.
     // אחרי שסוגרים אותה, פתיחה חוזרת מתחילה ריקה ולא מחזירה מספר שנמחק
@@ -876,6 +887,7 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                         shown, empty, showTime = searching || tab == 0 || tab == 3, onCall = onCall, onChanged = { changed++ },
                         days = !searching && (tab == 0 || tab == 3), hl = if (searching) splitDate(q)?.second ?: q else "",
                         openFirst = picked != null,
+                        saved = savedNames?.keys,
                         searchOn = searchFocused,
                         // פתחו תוצאה מתוך חיפוש: נשמרים האיש והחיפוש
                         onOpen = { e ->
@@ -1588,7 +1600,7 @@ private fun SearchHistory(
 @Composable
 private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, onCall: (String) -> Unit, onChanged: () -> Unit = {}, days: Boolean = false, hl: String = "",
     header: @Composable () -> Unit = {}, topPad: androidx.compose.ui.unit.Dp = 0.dp, sections: Map<Int, String> = emptyMap(),
-    openFirst: Boolean = false, searchOn: Boolean = false, onOpen: (PhoneEntry) -> Unit = {}) {
+    openFirst: Boolean = false, searchOn: Boolean = false, onOpen: (PhoneEntry) -> Unit = {}, saved: Set<String>? = null) {
     val ctx = LocalContext.current
     if (list.isEmpty()) {
         // הלשוניות נשארות גם כשאין מה להראות
@@ -1725,6 +1737,9 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
             val canSel = showTime && e.date > 0
             val isSel = selKey(e) in selected
             val (c1, c2) = dialColors(e.name)
+            val inContacts = saved == null || e.number.isBlank() || CallerId.key(e.number) in saved
+            // יש שם אבל הוא לא באנשי הקשר (Truecaller / וואטסאפ): עיגול מקווקו
+            val onlyIdentified = !inContacts && e.name != e.number
             // בחיפוש: כותרת עם קו, כדי שיהיה ברור מה שיחות אחרונות ומה אנשי קשר
             sections[idx]?.let { title ->
                 Row(
@@ -1866,14 +1881,20 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                     } else Box(
                         Modifier
                             .size(42.dp)
-                            .clip(CircleShape)
-                            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(c1, c2))),
+                            .then(
+                                if (onlyIdentified) Modifier.dashedRing(if (dialLight) Color(0xFFC9771D) else Color(0xFFF5B74F)).padding(4.dp).clip(CircleShape)
+                                else Modifier.clip(CircleShape).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(c1, c2))),
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         // מי שכתב לך פעם בוואטסאפ: התמונה שלו משם (גם כשהוא לא שמור אצלך)
                         val wa = remember(e.number) { WaPhotos.photo(ctx, e.number)?.asImageBitmap() }
                         if (wa != null) androidx.compose.foundation.Image(wa, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                        else Text(e.name.trim().take(1), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        else Text(
+                            e.name.trim().take(1),
+                            color = if (!onlyIdentified) Color.White else if (dialLight) Color(0xFFA65507) else Color(0xFFF5B74F),
+                            fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                        )
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         // שורה ראשונה: השם, ובשיחה גם סוג השיחה והשעה באותה שורה
@@ -1946,7 +1967,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                             androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_k_call), null, tint = Color.White, modifier = Modifier.size(17.dp))
                             Text("חיוג", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 7.dp))
                         }
-                        SmallActions(e.number)
+                        SmallActions(e.number, if (e.name == e.number) null else e.name, inContacts)
                         // כל השיחות איתו: נטענות ברקע, ומחכות בתוך הכפתור הכחול
                         val hist by androidx.compose.runtime.produceState(emptyList<Triple<Int, Long, Long>>(), e.number) {
                             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PhoneBook.withNumber(ctx, e.number) }
@@ -2142,9 +2163,24 @@ private object DialIcons {
     val message = lineIcon("M4.5 5h15a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1 -1.5 1.5H10l-4.5 3.5V17H4.5A1.5 1.5 0 0 1 3 15.5v-9A1.5 1.5 0 0 1 4.5 5z M7.5 10h9 M7.5 13h5.5")
     val copy = lineIcon("M9.5 8.5h9a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1 -1.5 1.5h-9A1.5 1.5 0 0 1 8 19.5V10a1.5 1.5 0 0 1 1.5 -1.5z M5 15.5V4.5A1.5 1.5 0 0 1 6.5 3h9")
     val contact = lineIcon("M12 4a3.8 3.8 0 1 1 0 7.6a3.8 3.8 0 1 1 0 -7.6z M4.5 20.5a7.5 7.5 0 0 1 15 0")
+    val addContact = lineIcon("M10 4a3.8 3.8 0 1 1 0 7.6a3.8 3.8 0 1 1 0 -7.6z M3 20.5a7 7 0 0 1 11.5 -5.4 M18 14v7 M14.5 17.5h7")
     val trash = lineIcon("M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1 -13 M10 11v6 M14 11v6")
     val x = lineIcon("M6 6l12 12 M18 6L6 18")
     val chevron = lineIcon("M6 9l6 6 6 -6", stroke = 2.2f)
+}
+
+/** קו מקווקו סביב העיגול: השם מזוהה, אבל לא שמור באנשי הקשר */
+private fun Modifier.dashedRing(color: Color) = drawBehind {
+    val w = 1.8.dp.toPx()
+    val radius = (size.minDimension - w) / 2
+    // מספר שלם של קטעים, כדי שהקו ייסגר בלי תפר
+    val step = (2 * Math.PI * radius / 18).toFloat()
+    drawCircle(
+        color, radius,
+        style = androidx.compose.ui.graphics.drawscope.Stroke(
+            w, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(step * 0.6f, step * 0.4f)),
+        ),
+    )
 }
 
 /** קישור קטן עם סמל (שם לא נכון / מחיקה) בתחתית הכרטיס */
@@ -2191,7 +2227,7 @@ private object WaLogo {
 
 /** ארבעה כפתורים קטנים בכרטיס הפתוח: הודעה, וואטסאפ, העתקה, איש קשר */
 @Composable
-private fun SmallActions(number: String) {
+private fun SmallActions(number: String, name: String?, inContacts: Boolean) {
     val ctx = LocalContext.current
     val wa = remember { WaLogo.load(ctx) }
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
@@ -2211,7 +2247,16 @@ private fun SmallActions(number: String) {
             }
             Actions.toast(ctx, "📋 המספר הועתק")
         }
-        SmallAct("איש קשר", if (dialLight) Color(0xFF6A3FC4) else Color(0xFFC9A8FF), DialIcons.contact) {
+        // לא שמור: "הוספה" פותחת איש קשר חדש, עם המספר והשם שזוהה כבר בפנים
+        if (!inContacts) SmallAct("הוספה", if (dialLight) Color(0xFF185FA5) else Color(0xFF7CB6F0), DialIcons.addContact) {
+            runCatching {
+                ctx.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI)
+                        .putExtra(ContactsContract.Intents.Insert.PHONE, number)
+                        .apply { if (name != null) putExtra(ContactsContract.Intents.Insert.NAME, name) },
+                )
+            }.onFailure { Actions.toast(ctx, "לא נמצאה אפליקציה של אנשי קשר") }
+        } else SmallAct("איש קשר", if (dialLight) Color(0xFF6A3FC4) else Color(0xFFC9A8FF), DialIcons.contact) {
             runCatching {
                 ctx.startActivity(android.content.Intent(ContactsContract.Intents.SHOW_OR_CREATE_CONTACT, Uri.parse("tel:" + number)))
             }
