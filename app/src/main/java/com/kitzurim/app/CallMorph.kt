@@ -244,7 +244,7 @@ internal object CallMorph {
         }.start()
     }
 
-    /** מהמסך המלא לגלולה. prep: מסדר את הגלולה (מוסתרת) כבר עכשיו, כדי שלא יחכו לה. shown: התמונה מכסה את המסך, אפשר להסתיר אותו */
+    /** מהמסך המלא לגלולה. prep: מסדר את הגלולה (מוסתרת) מיד אחרי שהתמונה צוירה. shown: התמונה מכסה את המסך, אפשר להסתיר אותו */
     fun close(prep: () -> Unit, shown: () -> Unit, target: () -> MorphFrom?, pillAlpha: (Float) -> Unit, done: () -> Unit): Boolean {
         if (closing) return true
         // לא הוכן מראש: בלי זה היציאה הייתה מתעכבת
@@ -256,7 +256,8 @@ internal object CallMorph {
         m.from = null
         m.p = 1f
         v.alpha = 1f
-        prep()
+        // קודם התמונה מכסה את המסך, ורק בפריים הבא מסדרים את הגלולה: אחרת רואים לרגע את האנימציה של הטלפון
+        v.postOnAnimation { v.postOnAnimation { if (g == gen) prep() } }
         whenDrawn(v, g) {
             shown()
             val go = {
