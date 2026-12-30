@@ -159,6 +159,7 @@ object CarPopup {
         val drive = (sp(l).getStringSet("drive", emptySet()) ?: emptySet()).toMutableSet()
         var changed = 0
         var high = 0
+        var low = 0
         var err: String? = null
         packages(l).forEach { pkg ->
             val chans = runCatching { l.getNotificationChannels(pkg, user) }
@@ -176,6 +177,7 @@ object CarPopup {
                             .onSuccess { changed++ }
                             .onFailure { err = it.javaClass.simpleName + ": " + it.message }
                     }
+                    ch.importance == NotificationManager.IMPORTANCE_DEFAULT -> low++
                 }
             }
         }
@@ -184,6 +186,7 @@ object CarPopup {
             err != null -> "❌ אנדרואיד לא נתן לשנות: $err"
             changed > 0 -> "✅ הודלק חלון קופץ ל-$changed ערוצי הודעות"
             high > 0 -> "✅ החלון הקופץ של ההודעות דלוק ($high ערוצים)"
+            low > 0 -> "❌ החלון הקופץ של ההודעות ירד באמצע הנסיעה"
             else -> "❌ לא נמצאו ערוצי הודעות"
         })
         if (changed > 0) ActivityLog.add(l, "🚗", "ברכב: ההודעות קופצות")
@@ -202,6 +205,8 @@ object CarPopup {
         if (!approved(c)) lines += "❌ חסר אישור חד-פעמי"
         if (l == null) lines += "❌ גישה להתראות לא פעילה"
         lines += (if (CarMirror.connected(c)) "🚗 מחובר לרכב עכשיו: ההודעות קופצות ברכב" else "⚪ לא מחובר לרכב עכשיו")
+        // בנסיעה האחרונה משהו לא הצליח: רואים מה
+        sp(c).getString("last", null)?.takeIf { "❌" in it }?.let { lines += "בנסיעה האחרונה: $it" }
         val filter = l?.let { runCatching { it.currentInterruptionFilter }.getOrNull() }
         if (filter != null && filter > NotificationListenerService.INTERRUPTION_FILTER_ALL) lines += "❌ 'נא לא להפריע' דלוק עכשיו: הודעות לא יקפצו"
         return lines.joinToString("\n")
@@ -320,12 +325,37 @@ object CarPopup {
      */
     private fun inCar(c: Context): Boolean {
         val p = sp(c)
-        if (CarMirror.connected(c)) { p.edit().putBoolean("wasCar", true).remove("offSince").apply(); return true }
+        if (CarMirror.connected(c)) {
+            // נסיעה חדשה: שוכחים אילו ערוצים כבר הודלקו. בלי זה ערוץ שירד בין הנסיעות נחשב "כבר הודלק", ולא קפץ כל הנסיעה
+            val off = p.getLong("offSince", 0L)
+            val fresh = !p.getBoolean("wasCar", false) || (off > 0 && System.currentTimeMillis() - off >= 180_000)
+            p.edit().putBoolean("wasCar", true).remove("offSince").apply { if (fresh) remove("drive") }.apply()
+            if (fresh) warn(c)
+            return true
+        }
         if (!p.getBoolean("wasCar", false)) return false
         val now = System.currentTimeMillis()
         val off = p.getLong("offSince", 0L).takeIf { it > 0 } ?: now.also { p.edit().putLong("offSince", it).apply() }
         if (now - off < 180_000) return true
-        p.edit().putBoolean("wasCar", false).remove("offSince").apply()
+        p.edit().putBoolean("wasCar", false).remove("offSince").remove("drive").apply()
         return false
+    }
+
+    /** התחברנו לרכב ומשהו חוסם את ההודעות: הגלולה אומרת מה, פעם אחת בתחילת הנסיעה (במקום שפשוט לא יופיע כלום) */
+    private fun warn(c: Context) {
+        val app = c.applicationContext
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            runCatching {
+                if (!on(app) || !CarMirror.connected(app)) return@runCatching
+                val filter = listener?.let { l -> runCatching { l.currentInterruptionFilter }.getOrNull() } ?: 0
+                val why = when {
+                    !approved(app) -> "ההודעות לא יקפצו ברכב: חסר אישור · קיצורים ← עוד ← אנדרואיד אוטו"
+                    filter > NotificationListenerService.INTERRUPTION_FILTER_ALL -> "'נא לא להפריע' דלוק: ההודעות לא יקפצו ברכב"
+                    else -> return@runCatching
+                }
+                ActivityLog.add(app, "🚗", why)
+                if (!LivePill.showing()) LivePill.explain("⚠️", why)
+            }
+        }, 8000)
     }
 }

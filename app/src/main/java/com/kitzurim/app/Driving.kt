@@ -273,6 +273,8 @@ class ReplyListener : NotificationListenerService() {
         if (!carWatching) runCatching {
             val f = android.content.IntentFilter().apply {
                 addAction("androidx.car.app.connection.action.CAR_CONNECTION_UPDATED")
+                // גיבוי: אם ההודעה על החיבור לרכב לא הגיעה, בודקים שוב בכל פתיחה של הטלפון
+                addAction(Intent.ACTION_USER_PRESENT)
             }
             androidx.core.content.ContextCompat.registerReceiver(this, carWatch, f, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
             carWatching = true
