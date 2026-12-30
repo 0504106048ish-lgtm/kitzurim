@@ -113,7 +113,7 @@ object GlassBubble {
             e.eventType == android.view.accessibility.AccessibilityEvent.TYPE_WINDOWS_CHANGED) poke()
     }
 
-    private fun homeOf(c: Context): String? = home ?: runCatching {
+    internal fun homeOf(c: Context): String? = home ?: runCatching {
         c.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
     }.getOrNull()?.takeIf { it != "android" }?.also { home = it }
 

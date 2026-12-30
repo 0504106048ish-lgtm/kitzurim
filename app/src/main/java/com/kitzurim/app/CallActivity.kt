@@ -204,6 +204,28 @@ class CallActivity : ComponentActivity() {
         } else goBack.run()
     }
 
+    private val solidAgain = Runnable { solid() }
+
+    private fun solid() {
+        if (!seeThrough || Build.VERSION.SDK_INT < 30) return
+        seeThrough = false
+        runCatching { setTranslucent(false) }
+    }
+
+    /**
+     * האצבע ירדה על שורת הכפתורים של הטלפון (אולי "בית"): מסך הבית נחשף כבר עכשיו מתחת למסך השיחה.
+     * כשהאצבע עולה הטלפון רואה שמסך הבית כבר מוצג, ולא מעיף את מסך השיחה לאייקון.
+     */
+    private fun navTouched() {
+        if (Build.VERSION.SDK_INT < 30 || !visible || !overHome || seeThrough || CallMorph.closing) return
+        if (Calls.main()?.let { Calls.state(it) } == Call.STATE_RINGING) return
+        if (getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) return
+        if (runCatching { setTranslucent(true) }.getOrDefault(false)) {
+            seeThrough = true
+            window.decorView.postDelayed(solidAgain, 1500)
+        }
+    }
+
     private fun noSystemAnim() {
         @Suppress("DEPRECATION")
         if (Build.VERSION.SDK_INT >= 34) overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0) else overridePendingTransition(0, 0)
@@ -213,16 +235,15 @@ class CallActivity : ComponentActivity() {
         super.onResume()
         // חוזרים למסך: שוב גלוי
         window.decorView.removeCallbacks(goBack)
-        if (seeThrough && Build.VERSION.SDK_INT >= 30) {
-            seeThrough = false
-            runCatching { setTranslucent(false) }
-        }
+        window.decorView.removeCallbacks(solidAgain)
+        solid()
         if (window.attributes.alpha != 1f) window.attributes = window.attributes.apply {
             alpha = 1f
             flags = flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         }
         if (preview) return
         visible = true
+        NavTouch.start { navTouched() }
         // נפתח מסך השיחה המלא (למשל מההתראה): הגלולה המהבהבת כבר לא צריכה להופיע
         if (Calls.ringPill != null) {
             Calls.ringPill = null
@@ -242,6 +263,8 @@ class CallActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         visible = false
+        NavTouch.stop()
+        window.decorView.removeCallbacks(solidAgain)
         // יצאו מהמסך בזמן צלצול: ההתראה הקופצת חוזרת
         if (preview) return
         // באמצע ההתכווצות לגלולה: ההתראה מתעדכנת רק אחריה, כדי לא לתקוע את התנועה
@@ -249,6 +272,12 @@ class CallActivity : ComponentActivity() {
             val app = applicationContext
             window.decorView.postDelayed({ if (Calls.main() != null) CallNotif.update(app) }, 600)
         } else CallNotif.update(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        overHome = false
+        solid()
     }
 
     override fun onDestroy() {
@@ -269,6 +298,37 @@ class CallActivity : ComponentActivity() {
         /** מסך השיחה פתוח עכשיו (אז הגלולה ליד המצלמה לא מופיעה) */
         @Volatile
         var visible = false
+
+        /** נפתח מהגלולה כשמסך הבית היה מתחת */
+        @Volatile
+        var overHome = false
+    }
+}
+
+/** יודע מתי נגעו בשורת הכפתורים של הטלפון, כבר כשהאצבע יורדת (נקודה שקופה שרק מקבלת הודעה, ולא חוסמת כלום) */
+private object NavTouch {
+    private var dot: android.view.View? = null
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    fun start(run: () -> Unit) {
+        stop()
+        val s = NotchOverlay.service ?: return
+        val wm = NotchOverlay.wm ?: return
+        val v = android.view.View(s)
+        v.setOnTouchListener { _, e ->
+            // נגיעה מחוץ לקיצורים מגיעה בלי מקום (0,0). נגיעה במסך השיחה עצמו מגיעה עם מקום
+            if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE && e.rawX == 0f && e.rawY == 0f) run()
+            false
+        }
+        val p = NotchOverlay.params(1, 1, 0, 0, touchable = true)
+        p.flags = p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        if (runCatching { wm.addView(v, p) }.isSuccess) dot = v
+    }
+
+    fun stop() {
+        val v = dot ?: return
+        dot = null
+        runCatching { NotchOverlay.wm?.removeViewImmediate(v) }
     }
 }
 

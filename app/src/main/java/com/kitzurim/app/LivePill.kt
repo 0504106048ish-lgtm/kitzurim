@@ -1003,6 +1003,15 @@ object LivePill {
             Unit
         }
         menuOpen = false
+        // מה נמצא מתחת עכשיו: אם זה מסך הבית, היציאה בלחצן הבית יכולה להיות רק לגלולה
+        CallActivity.overHome = false
+        kotlin.concurrent.thread {
+            CallActivity.overHome = runCatching {
+                val home = GlassBubble.homeOf(s)
+                val apps = s.windows.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+                home != null && apps.isNotEmpty() && apps.all { it.root?.packageName?.toString() == home }
+            }.getOrDefault(false)
+        }
         // השם והזמן עפים מהכרטיס למקום שלהם במסך, והכפתורים עולים יחד איתם
         val from = morphFrom()
         if (from != null && CallMorph.open(from, shown = { removeNow() }, done = open)) return
