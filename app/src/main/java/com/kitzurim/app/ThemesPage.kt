@@ -29,9 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.kitzurim.app.PressTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -134,7 +133,7 @@ fun ThemesPage(onChanged: () -> Unit) {
         Text("כדי שהעיצובים יופיעו על המסך צריך:", fontWeight = FontWeight.Bold)
         if (!serviceOn) Text("• את \"קיצורים\" בנגישות", color = scheme.onSurfaceVariant, fontSize = 13.sp)
         if (!listenerOn) Text("• גישה להתראות", color = scheme.onSurfaceVariant, fontSize = 13.sp)
-        TextButton(onClick = { ctx.startActivity(Intent(ctx, PermissionsActivity::class.java)) }) { Text("להפעיל ←") }
+        TextButton(onClick = { TapSpot.open(ctx, Intent(ctx, PermissionsActivity::class.java)) }) { Text("להפעיל ←") }
     }
     busy?.let { b ->
         Section { Text("⏳ $b", color = Neon.GreenSoft) }
@@ -506,7 +505,7 @@ private fun Line(text: String, checked: Boolean, demo: String? = null, onChange:
                 fontSize = 13.sp,
             )
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        SlideSwitch(text, checked, onChange)
     }
 }
 

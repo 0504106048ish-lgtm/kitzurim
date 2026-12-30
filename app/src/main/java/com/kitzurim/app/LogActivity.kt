@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,6 +48,8 @@ private fun LogScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     var reload by remember { mutableIntStateOf(0) }
     val events = remember(reload) { ActivityLog.all(ctx) }
+    // השורות הראשונות עולות אחת אחרי השנייה, בפתיחה וב"רענן" (לא בזמן גלילה)
+    val bornAt = remember(reload) { android.os.SystemClock.uptimeMillis() }
     Column(
         Modifier
             .fillMaxSize()
@@ -86,6 +89,18 @@ private fun LogScreen(onBack: () -> Unit) {
             // תגית של יום כשהיום מתחלף (היום, אתמול...)
             val list = events
             items(list.size) { i ->
+                val rise = remember(reload, i) {
+                    androidx.compose.animation.core.Animatable(if (i < 12 && android.os.SystemClock.uptimeMillis() - bornAt < 600) 0f else 1f)
+                }
+                androidx.compose.runtime.LaunchedEffect(rise) {
+                    rise.animateTo(1f, androidx.compose.animation.core.tween(320, delayMillis = 60 + i * 60, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+                }
+                Column(
+                    Modifier.graphicsLayer {
+                        alpha = rise.value
+                        translationY = 18.dp.toPx() * (1f - rise.value)
+                    },
+                ) {
                 val e = list[i]
                 if (i == 0 || !sameDay(list[i - 1].time, e.time)) {
                     Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp), contentAlignment = Alignment.Center) {
@@ -110,6 +125,7 @@ private fun LogScreen(onBack: () -> Unit) {
                     Text(e.emoji, fontSize = 16.sp, modifier = Modifier.width(28.dp))
                     Text(e.text, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
                     Text(e.clock(), color = Color(0xFF8B93A0), fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+                }
                 }
             }
         }

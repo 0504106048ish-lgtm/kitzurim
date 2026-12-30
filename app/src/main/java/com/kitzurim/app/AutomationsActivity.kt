@@ -22,6 +22,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,7 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material3.Button
+import com.kitzurim.app.PressButton as Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -47,12 +48,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.kitzurim.app.PressOutlinedButton as OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.kitzurim.app.PressTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +76,12 @@ class AutomationsActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumes.intValue++
+    }
+
+    // המקום שלחצו: משם הדף הבא נפתח
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        TapSpot.note(ev)
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -182,6 +188,8 @@ fun AutomationsScreen(resumes: Int) {
     // איזו תיקייה פתוחה ("" = רשימת התיקיות). כפתור "חזרה" של הטלפון חוזר לרשימה
     var folder by rememberSaveable { mutableStateOf("") }
     BackHandler(enabled = folder.isNotEmpty()) { folder = "" }
+    // המקום שלחצו כשהתיקייה נפתחה: ממנו היא גדלה, ואליו היא חוזרת כשסוגרים
+    val openedAt = remember { arrayOf(androidx.compose.ui.graphics.TransformOrigin.Center) }
 
     // מיקום הגלילה נשמר מחוץ לבנייה מחדש של המסך, כדי שאחרי לחיצה או חזרה תישאר איפה שהיית.
     // לרשימת התיקיות ולתיקייה הפתוחה יש גלילה נפרדת; תיקייה חדשה נפתחת מלמעלה
@@ -207,16 +215,27 @@ fun AutomationsScreen(resumes: Int) {
     // ההגדרות וההרשאות נקראות מחדש אחרי כל שינוי, ואחרי חזרה מההגדרות של הטלפון
     key(resumes, refresh) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        // פתיחה וסגירה של תיקייה, כמו בדפים של המסך הראשי
+        androidx.compose.animation.AnimatedContent(
+            targetState = folder,
+            transitionSpec = {
+                val forward = targetState.isNotEmpty()
+                if (forward) openedAt[0] = TapSpot.origin(ctx)
+                pageMotion(forward, openedAt[0])
+            },
+            label = "folder",
+        ) { page ->
         Column(
             Modifier
                 .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
                 .systemBarsPadding()
                 .imePadding()
-                .verticalScroll(if (folder.isEmpty()) listScroll else folderScroll)
+                .verticalScroll(if (page.isEmpty()) listScroll else folderScroll)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            val current = FOLDERS.firstOrNull { it.id == folder }
+            val current = FOLDERS.firstOrNull { it.id == page }
             if (current == null) {
                 Text("אוטומציות", style = MaterialTheme.typography.headlineMedium)
                 Text("דברים שקורים לבד, בלי ללחוץ על כלום", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -238,7 +257,7 @@ fun AutomationsScreen(resumes: Int) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Button(
-                        onClick = { ctx.startActivity(Intent(ctx, PermissionsActivity::class.java)) },
+                        onClick = { TapSpot.open(ctx, Intent(ctx, PermissionsActivity::class.java)) },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("✓ לסדר את האישורים") }
                 }
@@ -251,7 +270,7 @@ fun AutomationsScreen(resumes: Int) {
                 }
             }
 
-            if (folder == "drive") {
+            if (page == "drive") {
             // ---------- מצב נהיגה ----------
             Section(
                 "🚗 מענה אוטומטי בנהיגה",
@@ -347,7 +366,7 @@ fun AutomationsScreen(resumes: Int) {
                     refresh++
                 }
                 val inDrive = AutoPrefs.driveMessages(ctx).size
-                TextButton(onClick = { ctx.startActivity(Intent(ctx, DriveSummaryActivity::class.java)) }) {
+                TextButton(onClick = { TapSpot.open(ctx, Intent(ctx, DriveSummaryActivity::class.java)) }) {
                     Text(if (inDrive > 0) "📨 הסיכום של הנסיעה האחרונה ($inDrive הודעות)" else "📨 הסיכום של הנסיעה האחרונה")
                 }
 
@@ -389,7 +408,7 @@ fun AutomationsScreen(resumes: Int) {
             }
             }
 
-            if (folder == "quiet") {
+            if (page == "quiet") {
             // ---------- שקט לפי שעות קבועות ----------
             Section(
                 "🕐 שקט לפי שעות",
@@ -438,7 +457,7 @@ fun AutomationsScreen(resumes: Int) {
             }
             }
 
-            if (folder == "places") {
+            if (page == "places") {
             // ---------- תזכורת לפי מקום ----------
             Section("🛒 תזכורת חד־פעמית") {
                 Text(
@@ -536,7 +555,7 @@ fun AutomationsScreen(resumes: Int) {
             }
             }
 
-            if (folder == "places") {
+            if (page == "places") {
             // ---------- התראה בהגעה למקום וביציאה ממנו ----------
             Section("🔔 התראה בכל הגעה או יציאה") {
                 Text(
@@ -546,7 +565,7 @@ fun AutomationsScreen(resumes: Int) {
                 val fineA = granted(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
                 val bgA = Build.VERSION.SDK_INT < 29 || granted(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                 Status(fineA && bgA && Notify.allowed(ctx), "", "מיקום \"כל הזמן\" והתראות") {
-                    ctx.startActivity(Intent(ctx, PermissionsActivity::class.java))
+                    TapSpot.open(ctx, Intent(ctx, PermissionsActivity::class.java))
                 }
 
                 val alerts = PlaceAlerts.all(ctx)
@@ -669,7 +688,7 @@ fun AutomationsScreen(resumes: Int) {
             }
             }
 
-            if (folder == "quiet") {
+            if (page == "quiet") {
             // ---------- שקט לפי מקום ----------
             Section(
                 "🤫 שקט לפי מקום",
@@ -798,6 +817,7 @@ fun AutomationsScreen(resumes: Int) {
             }
             }
         }
+        }
     }
     }
 }
@@ -813,7 +833,7 @@ private fun Section(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                if (checked != null) Switch(checked = checked, onCheckedChange = onCheck)
+                if (checked != null) SlideSwitch(title, checked, onCheck)
             }
             content()
         }
@@ -824,7 +844,7 @@ private fun Section(
 private fun SwitchRow(text: String, checked: Boolean, onCheck: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheck)
+        SlideSwitch(text, checked, onCheck)
     }
 }
 
@@ -878,7 +898,8 @@ private fun folderStatus(ctx: Context, id: String): String = when (id) {
 @Composable
 private fun FolderRow(emoji: String, title: String, status: String, onClick: () -> Unit) {
     val on = status.startsWith("פעיל") || status.endsWith("תזכורות") && !status.startsWith("אין")
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth().pressScale(src, 0.05f), interactionSource = src) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(emoji, style = MaterialTheme.typography.headlineSmall)
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {

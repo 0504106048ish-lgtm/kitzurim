@@ -2,7 +2,6 @@ package com.kitzurim.app
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.compose.animation.togetherWith
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -31,7 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
+import com.kitzurim.app.PressButton as Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,9 +38,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.kitzurim.app.PressTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -84,6 +82,12 @@ class HomeActivity : ComponentActivity() {
 
     }
 
+    // המקום שלחצו: משם הדף הבא נפתח
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        TapSpot.note(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onPause() {
         NotchOverlay.setPreview(false)
         super.onPause()
@@ -118,6 +122,8 @@ fun HomeScreen(resumes: Int) {
     var editingApp by remember { mutableStateOf<Pair<String, String>?>(null) }
     // התפריט: null = מסך הבית עם האריחים; אחרת הדף של נושא אחד
     var openPage by remember { mutableStateOf<String?>(null) }
+    // המקום שלחצו כשהדף נפתח: ממנו הוא גדל, ואליו הוא חוזר כשסוגרים
+    val openedAt = remember { arrayOf(androidx.compose.ui.graphics.TransformOrigin.Center) }
     // העיגול הוורוד (לכיוון המקום והגודל) רק בדף "עוד", שם מכוונים. בשאר הדפים רואים את הטבעת האמיתית,
     // כך שכשמכבים אותה היא באמת נעלמת
     androidx.compose.runtime.LaunchedEffect(openPage, resumes) { NotchOverlay.setPreview(openPage == "more") }
@@ -173,29 +179,20 @@ fun HomeScreen(resumes: Int) {
     key(resumes, refresh) {
         androidx.compose.runtime.CompositionLocalProvider(LocalHit provides hit) {
         Surface(Modifier.fillMaxSize(), color = scheme.background) {
-            // מעבר בין דפים: הדף החדש נכנס בהחלקה מהצד ובהופעה רכה, והקודם זז קצת ונעלם.
-            // בעברית "קדימה" זה שמאלה, ו"חזרה" ימינה
+            // מעבר בין דפים: הדף גדל מהאריח שלחצו, ובחזרה נסגר לתוכו
             androidx.compose.animation.AnimatedContent(
                 targetState = openPage,
                 transitionSpec = {
-                    val ease = androidx.compose.animation.core.FastOutSlowInEasing
                     val forward = targetState != null
-                    val inFrom = if (forward) -1 else 1
-                    (
-                        androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(340, easing = ease)) { it * inFrom / 3 } +
-                            androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(260, delayMillis = 40)) +
-                            androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(340, easing = ease), initialScale = 0.96f)
-                        ).togetherWith(
-                        androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(300, easing = ease)) { -it * inFrom / 5 } +
-                            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)) +
-                            androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(300, easing = ease), targetScale = 0.97f),
-                    )
+                    if (forward) openedAt[0] = TapSpot.origin(ctx)
+                    pageMotion(forward, openedAt[0])
                 },
                 label = "page",
             ) { page ->
             Column(
                 Modifier
                     .fillMaxSize()
+                    .background(scheme.background)
                     .systemBarsPadding()
                     .verticalScroll(pageScroll.getOrPut(page) { androidx.compose.foundation.ScrollState(0) })
                     .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -230,7 +227,7 @@ fun HomeScreen(resumes: Int) {
                         Text("קיצורים", style = MaterialTheme.typography.headlineMedium)
                         Text("החור של המצלמה הוא כפתור", color = scheme.onSurfaceVariant)
                     }
-                    IconButton(onClick = { ctx.startActivity(Intent(ctx, SettingsActivity::class.java)) }) {
+                    IconButton(onClick = { TapSpot.open(ctx, Intent(ctx, SettingsActivity::class.java)) }) {
                         Icon(Icons.Filled.Settings, contentDescription = "הגדרות", tint = scheme.onSurfaceVariant)
                     }
                 }
@@ -254,7 +251,7 @@ fun HomeScreen(resumes: Int) {
                             color = scheme.onErrorContainer,
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        Button(onClick = { ctx.startActivity(Intent(ctx, PermissionsActivity::class.java)) }) {
+                        Button(onClick = { TapSpot.open(ctx, Intent(ctx, PermissionsActivity::class.java)) }) {
                             Text("להפעיל")
                         }
                     }
@@ -292,14 +289,16 @@ fun HomeScreen(resumes: Int) {
                         HomePages.chunked(2).forEach { pair ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 pair.forEach { p ->
+                                    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                                     Column(
                                         Modifier
                                             .weight(1f)
                                             .heightIn(min = 92.dp)
+                                            .pressScale(src)
                                             .clip(RoundedCornerShape(18.dp))
                                             .background(Neon.Tile)
                                             .border(1.dp, Neon.Line, RoundedCornerShape(18.dp))
-                                            .clickable { openPage = p.id }
+                                            .clickable(src, androidx.compose.foundation.LocalIndication.current) { openPage = p.id }
                                             .padding(14.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
@@ -320,12 +319,14 @@ fun HomeScreen(resumes: Int) {
                             Text("לא נמצא כלום עם \"$q\"", color = scheme.onSurfaceVariant)
                         }
                         hits.forEach { (p, item) ->
+                            val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                             Row(
                                 Modifier
                                     .fillMaxWidth()
+                                    .pressScale(src, 0.04f)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(Neon.Tile)
-                                    .clickable { hit = HitInfo(listOf(item, q)); openPage = p.id }
+                                    .clickable(src, androidx.compose.foundation.LocalIndication.current) { hit = HitInfo(listOf(item, q)); openPage = p.id }
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -344,9 +345,11 @@ fun HomeScreen(resumes: Int) {
                             pair.forEach { g ->
                                 val a = NotchPrefs.action(ctx, g)
                                 val none = a.type == ActionType.NONE
+                                val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                                 Column(
                                     Modifier
                                         .weight(1f)
+                                        .pressScale(src)
                                         .clip(RoundedCornerShape(16.dp))
                                         .background(Neon.Tile)
                                         .border(
@@ -354,7 +357,7 @@ fun HomeScreen(resumes: Int) {
                                             if (none) Neon.Line else Neon.Green.copy(alpha = 0.35f),
                                             RoundedCornerShape(16.dp),
                                         )
-                                        .clickable { picking = Target(g, null) }
+                                        .clickable(src, androidx.compose.foundation.LocalIndication.current) { picking = Target(g, null) }
                                         .padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
@@ -398,7 +401,7 @@ fun HomeScreen(resumes: Int) {
                         NotchPrefs.setEdgeGlow(ctx, it); refresh++
                     }
                     if (NotchPrefs.notifyLight(ctx) && !Driving.listenerAllowed(ctx)) {
-                        TextButton(onClick = { ctx.startActivity(Intent(ctx, PermissionsActivity::class.java)) }) {
+                        TextButton(onClick = { TapSpot.open(ctx, Intent(ctx, PermissionsActivity::class.java)) }) {
                             Text("לנורת ההתראות צריך גישה להתראות ←")
                         }
                     }
@@ -436,7 +439,7 @@ fun HomeScreen(resumes: Int) {
                         NotchPrefs.setMusicRing(ctx, it); NotchOverlay.refresh(); refresh++
                     }
                     if (NotchPrefs.musicRing(ctx) && !Driving.listenerAllowed(ctx)) {
-                        TextButton(onClick = { ctx.startActivity(Intent(ctx, PermissionsActivity::class.java)) }) {
+                        TextButton(onClick = { TapSpot.open(ctx, Intent(ctx, PermissionsActivity::class.java)) }) {
                             Text("לשיר צריך גישה להתראות ←")
                         }
                     }
@@ -644,7 +647,7 @@ fun HomeScreen(resumes: Int) {
                             }
                         }
                         if (!Driving.listenerAllowed(ctx)) {
-                            TextButton(onClick = { ctx.startActivity(Intent(ctx, PermissionsActivity::class.java)) }) {
+                            TextButton(onClick = { TapSpot.open(ctx, Intent(ctx, PermissionsActivity::class.java)) }) {
                                 Text("להודעות, שיחות ושירים צריך גישה להתראות ←")
                             }
                         }
@@ -761,7 +764,7 @@ fun HomeScreen(resumes: Int) {
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { ctx.startActivity(android.content.Intent(ctx, CallButtonsActivity::class.java)) }
+                                    .clickable { TapSpot.open(ctx, Intent(ctx, CallButtonsActivity::class.java)) }
                                     .padding(vertical = 10.dp),
                             )
                             // מה קרה היום: מה קיצורים עשתה לבד, וזיהוי השיחות (מה זוהה ומה לא)
@@ -770,7 +773,7 @@ fun HomeScreen(resumes: Int) {
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { ctx.startActivity(android.content.Intent(ctx, LogActivity::class.java)) }
+                                    .clickable { TapSpot.open(ctx, Intent(ctx, LogActivity::class.java)) }
                                     .padding(vertical = 10.dp),
                             )
                             // ספאם לפי Truecaller: הצלצול משתתק לבד
@@ -885,7 +888,7 @@ fun HomeScreen(resumes: Int) {
                             }
                         }
                         if (!Driving.listenerAllowed(ctx)) {
-                            TextButton(onClick = { ctx.startActivity(Intent(ctx, PermissionsActivity::class.java)) }) {
+                            TextButton(onClick = { TapSpot.open(ctx, Intent(ctx, PermissionsActivity::class.java)) }) {
                                 Text("לנגן צריך גישה להתראות ←")
                             }
                         }
@@ -1030,7 +1033,7 @@ fun HomeScreen(resumes: Int) {
                 // ---------- כפתורים (בדף "עוד") ----------
                 if (page == "more") Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NeonButton("⚙️", "אוטומציות", Modifier.weight(1f)) {
-                        ctx.startActivity(Intent(ctx, AutomationsActivity::class.java))
+                        TapSpot.open(ctx, Intent(ctx, AutomationsActivity::class.java))
                     }
                     NeonButton("🎙️", "קולי", Modifier.weight(1f)) {
                         ctx.startActivity(Intent(ctx, VoiceActivity::class.java))
@@ -1279,7 +1282,7 @@ private fun SwitchLine(text: String, checked: Boolean, demo: (() -> Unit)? = nul
     IosRow(text) {
         // ▶ מראה עכשיו, על המסך, מה האפשרות הזאת עושה
         if (demo != null) DemoBtn(demo)
-        Switch(checked = checked, onCheckedChange = onChange)
+        SlideSwitch(text, checked, onChange)
     }
 }
 
@@ -1551,12 +1554,14 @@ private fun UrlDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
 /** כפתור בסגנון הזוהר: סמל ומילה, מסגרת דקה */
 @Composable
 private fun NeonButton(emoji: String, label: String, modifier: Modifier, onClick: () -> Unit) {
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Column(
         modifier
+            .pressScale(src)
             .clip(RoundedCornerShape(16.dp))
             .background(Neon.Tile)
             .border(1.dp, Neon.Line, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .clickable(src, androidx.compose.foundation.LocalIndication.current, onClick = onClick)
             .padding(vertical = 14.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1712,6 +1717,6 @@ private fun PillLine(text: String, checked: Boolean, demo: String, onChange: (Bo
             color = Neon.GreenSoft,
             fontSize = 13.sp,
         )
-        Switch(checked = checked, onCheckedChange = onChange)
+        SlideSwitch(text, checked, onChange)
     }
 }

@@ -15,10 +15,10 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import com.kitzurim.app.PressButton as Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.kitzurim.app.PressOutlinedButton as OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,13 +30,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Switch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 class SettingsActivity : ComponentActivity() {
+    // המקום שלחצו: משם הדף הבא נפתח
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        TapSpot.note(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // שורת המצב: סמלים בהירים על הרקע הכהה
@@ -112,7 +117,7 @@ fun SettingsScreen(
 
             val ctx = LocalContext.current
             OutlinedButton(
-                onClick = { ctx.startActivity(Intent(ctx, AutomationsActivity::class.java)) },
+                onClick = { TapSpot.open(ctx, Intent(ctx, AutomationsActivity::class.java)) },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("⚙️ אוטומציות: נהיגה, לילה, שקט לפי מקום") }
 
@@ -124,7 +129,7 @@ fun SettingsScreen(
                     var voiceFirst by remember { mutableStateOf(Prefs.voiceFirst(ctx)) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("1. להדליק: פתיחה ישר לפקודה קולית", Modifier.weight(1f))
-                        Switch(checked = voiceFirst, onCheckedChange = {
+                        SlideSwitch("voiceFirst", voiceFirst, onCheckedChange = {
                             voiceFirst = it
                             Prefs.setVoiceFirst(ctx, it)
                         })

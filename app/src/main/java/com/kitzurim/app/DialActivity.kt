@@ -15,6 +15,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -63,6 +64,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.graphics.graphicsLayer
@@ -464,13 +466,60 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
         }
     }
     val missed = remember(recents) { recents.filter { it.type == CallLog.Calls.MISSED_TYPE } }
+    // שיחות שנוספו מאז הטעינה הקודמת: השורה שלהן נפתחת בתנועה עם זוהר ירוק
+    val newest = remember { longArrayOf(0L) }
+    val fresh = remember(recents) {
+        val before = newest[0]
+        recents.firstOrNull()?.let { newest[0] = maxOf(before, it.date) }
+        if (before == 0L) emptySet() else recents.takeWhile { it.date > before }.map { rowId(it) }.toSet()
+    }
+    // יומן השיחות השתנה בזמן שהחייגן פתוח (הטלפון רושם את השיחה קצת אחרי שהיא נגמרת): הרשימה מתעדכנת לבד
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val h = android.os.Handler(android.os.Looper.getMainLooper())
+        val update = Runnable { changed++ }
+        val obs = object : android.database.ContentObserver(h) {
+            override fun onChange(selfChange: Boolean) {
+                if (!DialActivity.visible) return
+                h.removeCallbacks(update)
+                h.postDelayed(update, 700)
+            }
+        }
+        runCatching { ctx.contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, obs) }
+        onDispose {
+            h.removeCallbacks(update)
+            runCatching { ctx.contentResolver.unregisterContentObserver(obs) }
+        }
+    }
+    // מעבר בין לשוניות: הירוק מחליק ללשונית החדשה, והשמות מחליקים החוצה ונכנסים מהצד השני
+    val slide = remember { TabSlide() }
+    val tabScope = androidx.compose.runtime.rememberCoroutineScope()
+    val mainList = androidx.compose.foundation.lazy.rememberLazyListState()
+    // הלשונית הבאה נמצאת משמאל (בעברית), ולכן גוררים אותה פנימה ימינה
+    val nextSide = if (androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
+    fun goTab(to: Int) {
+        slide.job?.cancel()
+        slide.job = tabScope.launch {
+            launch {
+                androidx.compose.animation.core.animate(slide.pos, to.toFloat(), animationSpec = androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { v, _ -> slide.pos = v }
+            }
+            if (to != tab) {
+                val out = nextSide * (if (to > tab) 1f else -1f) * slide.width * 0.5f
+                androidx.compose.animation.core.animate(slide.x, out, animationSpec = androidx.compose.animation.core.tween(110)) { v, _ -> slide.x = v }
+                // היו עמוק ברשימה: הלשונית החדשה מתחילה מלמעלה
+                if (mainList.firstVisibleItemIndex > 0) mainList.requestScrollToItem(0)
+                tab = to
+                slide.x = -out
+            }
+            androidx.compose.animation.core.animate(slide.x, 0f, animationSpec = androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) { v, _ -> slide.x = v }
+        }
+    }
     // מספר הפתיחה (מקישור / "חזור" מהתראה) נכנס למקלדת רק בפעם הראשונה.
     // אחרי שסוגרים אותה, פתיחה חוזרת מתחילה ריקה ולא מחזירה מספר שנמחק
     var padSeed by remember { mutableStateOf(start) }
     androidx.compose.runtime.LaunchedEffect(keypad) { if (!keypad) padSeed = "" }
     androidx.activity.compose.BackHandler(enabled = keypad) { keypad = false }
     // חזור בלשונית אחרת (אנשי קשר, מועדפים, לא נענו): קודם חוזרים ל"אחרונות", ורק משם יוצאים
-    androidx.activity.compose.BackHandler(enabled = !keypad && tab != 0) { tab = 0 }
+    androidx.activity.compose.BackHandler(enabled = !keypad && tab != 0) { goTab(0) }
     // חזור בזמן חיפוש: מבטל את החיפוש (ולא יוצא מהאפליקציה)
     val backFocus = androidx.compose.ui.platform.LocalFocusManager.current
     androidx.activity.compose.BackHandler(enabled = !keypad && q.isNotEmpty()) {
@@ -641,7 +690,7 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(if (dialLight) Color(0x1FE5303F) else Color(0x26FF5A5F))
                                         .border(1.dp, if (dialLight) Color(0x99E5303F) else Color(0x66FF5A5F), RoundedCornerShape(14.dp))
-                                        .clickable { tab = 3 }
+                                        .clickable { goTab(3) }
                                         .padding(horizontal = 12.dp, vertical = 7.dp),
                                 )
                                 // ✕: ראיתי, להסתיר (שיחה חדשה שלא נענתה תופיע שוב)
@@ -749,23 +798,40 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                 }
                 // לשוניות: פסים מעוגלים, הנבחר ירוק. בראש הרשימה, ונגללות מתחת לחיפוש
                 val tabsRow: @Composable () -> Unit = {
+                val chipBg = DChip
+                // בבהיר: מסגרת עדינה, כדי שהלשונית הלבנה לא תיבלע ברקע
+                val chipLine = if (dialLight) DFg.copy(alpha = 0.10f) else Color.Transparent
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp)
+                        // הרקעים מצוירים כאן, כדי שהירוק יוכל להחליק בין לשונית ללשונית
+                        .drawBehind {
+                            val r = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx())
+                            slide.chips.values.forEach { b ->
+                                drawRoundRect(chipBg, b.topLeft, b.size, r)
+                                drawRoundRect(chipLine, b.topLeft, b.size, r, androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                            }
+                            val i = slide.pos.toInt()
+                            val a = slide.chips[i]
+                            if (a != null) {
+                                val g = androidx.compose.ui.geometry.lerp(a, slide.chips[i + 1] ?: a, slide.pos - i)
+                                drawRoundRect(G, g.topLeft, g.size, r)
+                            }
+                        },
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     DialTabs.forEachIndexed { i, name ->
-                        val on = tab == i
+                        // כמה הירוק כבר על הלשונית הזאת (0 עד 1): גם הצבע של הכתב מתחלף בהדרגה
+                        val near = (1f - kotlin.math.abs(i - slide.pos)).coerceIn(0f, 1f)
+                        val on = near > 0.5f
                         Row(
                             Modifier
+                                .onGloballyPositioned { slide.chips[i] = it.boundsInParent() }
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (on) G else DChip)
-                                // בבהיר: מסגרת עדינה, כדי שהלשונית הלבנה לא תיבלע ברקע
-                                .border(1.dp, if (!on && dialLight) DFg.copy(alpha = 0.10f) else Color.Transparent, RoundedCornerShape(14.dp))
-                                .clickable { tab = i }
+                                .clickable { goTab(i) }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(name, color = if (on) Color(0xFF04261A) else DSub, fontSize = 12.5.sp, fontWeight = if (on) FontWeight.Bold else null)
+                            Text(name, color = androidx.compose.ui.graphics.lerp(DSub, Color(0xFF04261A), near), fontSize = 12.5.sp, fontWeight = if (on) FontWeight.Bold else null)
                             if (i == 3 && missed.isNotEmpty()) {
                                 Text(" ${missed.size}", color = if (on) Color(0xFF04261A) else Red, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                             }
@@ -882,11 +948,45 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                 val histPeople = remember(histV) { DialHist.people(ctx) }
                 val histQ = remember(histV) { DialHist.searches(ctx) }
                 val showHist = histOn && q.isEmpty() && (histPeople.isNotEmpty() || histQ.isNotEmpty())
-                Box(Modifier.weight(1f)) {
+                // החלקה ימינה או שמאלה על הרשימה: עוברים לשונית. השמות והירוק הולכים אחרי האצבע
+                var picking by remember { mutableStateOf(false) }
+                val canSwipe = !searching && !showHist && !picking
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .onSizeChanged { slide.width = it.width.toFloat().coerceAtLeast(1f) }
+                        .pointerInput(canSwipe, nextSide) {
+                            if (!canSwipe) return@pointerInput
+                            val speed = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                            var raw = 0f
+                            fun target() = tab + (if (raw * nextSide > 0) 1 else -1)
+                            detectHorizontalDragGestures(
+                                onDragStart = { slide.job?.cancel(); speed.resetTracking(); raw = slide.x },
+                                onDragCancel = { goTab(tab) },
+                                onDragEnd = {
+                                    val v = speed.calculateVelocity().x
+                                    val far = kotlin.math.abs(raw) > slide.width * 0.22f && v * raw > -300f * kotlin.math.abs(raw)
+                                    val quick = kotlin.math.abs(v) > 700f && v * raw > 0
+                                    val to = target()
+                                    goTab(if ((far || quick) && to in DialTabs.indices) to else tab)
+                                },
+                            ) { c, d ->
+                                c.consume()
+                                speed.addPosition(c.uptimeMillis, c.position)
+                                raw += d
+                                val to = target()
+                                // אין לשונית בצד הזה: זז רק קצת וחוזר
+                                val ok = to in DialTabs.indices
+                                slide.x = if (ok) raw * 0.6f else raw * 0.15f
+                                slide.pos = if (ok) tab + (to - tab) * (kotlin.math.abs(raw) / slide.width).coerceAtMost(1f) else tab.toFloat()
+                            }
+                        },
+                ) {
                     EntryList(
                         shown, empty, showTime = searching || tab == 0 || tab == 3, onCall = onCall, onChanged = { changed++ },
                         days = !searching && (tab == 0 || tab == 3), hl = if (searching) splitDate(q)?.second ?: q else "",
                         openFirst = picked != null,
+                        listState = mainList, slide = slide, fresh = fresh, onSelecting = { picking = it },
                         saved = savedNames?.keys,
                         searchOn = searchFocused,
                         // פתחו תוצאה מתוך חיפוש: נשמרים האיש והחיפוש
@@ -1001,6 +1101,26 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
         }
     }
 }
+
+/** ההחלקה בין הלשוניות: כמה השמות זזו הצידה (x), ואיפה הירוק נמצא (pos: 0 = הלשונית הראשונה) */
+private class TabSlide {
+    var x by androidx.compose.runtime.mutableFloatStateOf(0f)
+    var pos by androidx.compose.runtime.mutableFloatStateOf(0f)
+    var width = 1f
+    var job: kotlinx.coroutines.Job? = null
+    val chips = androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>()
+    // שורות של שיחות חדשות שכבר נפתחו בתנועה (לא חוזרים עליה כשגוללים)
+    val opened = HashSet<String>()
+}
+
+/** מה שמחליק עם האצבע: זז הצידה ונמוג */
+private fun Modifier.sliding(s: TabSlide) = graphicsLayer {
+    translationX = s.x
+    alpha = 1f - (kotlin.math.abs(s.x) / (s.width * 0.5f)).coerceIn(0f, 1f)
+}
+
+/** שיחה אחת ביומן */
+private fun rowId(e: PhoneEntry) = "${e.number}|${e.date}"
 
 /** המעבר למסך השיחה: מאיפה העיגול יוצא, ובאיזה צבעים (של איש הקשר) */
 private class Reveal(val at: androidx.compose.ui.geometry.Offset, val a: Color, val b: Color)
@@ -1144,8 +1264,11 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
     // מה שמקלידים נכנס שם, ו-⌫ מוחק את הספרה שלפני הסמן
     var cursor by remember { mutableIntStateOf(-1) }
     fun at() = if (cursor < 0 || cursor > number.length) number.length else cursor
+    // הספרה שהוקלדה עכשיו: קופצת למקום כשהיא מופיעה
+    var typedAt by remember { mutableIntStateOf(-1) }
     fun type(s: String) {
         val c = at()
+        typedAt = c
         val end = c == number.length
         number = number.substring(0, c) + s + number.substring(c)
         cursor = if (end) -1 else c + s.length
@@ -1361,13 +1484,21 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                     }
                     for (i in number.indices) {
                         if (i == caretAt) caret()
+                        val pop = remember { androidx.compose.animation.core.Animatable(if (i == typedAt) 0f else 1f) }
+                        androidx.compose.runtime.LaunchedEffect(Unit) { pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 700f)) }
                         // כל ספרה לחוד: הקשה על החצי השמאלי שלה שמה את הסמן לפניה, על הימני אחריה
                         Text(
                             number[i].toString(),
                             color = DFg,
                             fontSize = numSize,
                             maxLines = 1,
-                            modifier = Modifier.pointerInput(i, number) {
+                            modifier = Modifier.graphicsLayer {
+                                val v = pop.value
+                                alpha = v.coerceIn(0f, 1f)
+                                scaleX = 0.6f + 0.4f * v
+                                scaleY = scaleX
+                                translationY = 10.dp.toPx() * (1f - v)
+                            }.pointerInput(i, number) {
                                 detectTapGestures(
                                     onTap = { o ->
                                         val c = if (o.x < size.width / 2f) i else i + 1
@@ -1447,13 +1578,23 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                         listOf("123", "456", "789", "*0#").forEach { row ->
                             Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                                 row.forEach { ch ->
+                                    // המקש נלחץ פנימה, נצבע ירוק לרגע וקופץ בחזרה
+                                    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                    val press = pressAmount(src)
                                     Box(
                                         Modifier
                                             .size(70.dp)
+                                            .graphicsLayer {
+                                                scaleX = 1f - 0.14f * press.value
+                                                scaleY = scaleX
+                                            }
                                             .clip(CircleShape)
                                             .background(DFg.copy(alpha = 0.07f))
+                                            .drawBehind { drawRect(G.copy(alpha = 0.4f * press.value.coerceIn(0f, 1f))) }
                                             // הקשה: הספרה. לחיצה ארוכה על 0: "+" (מספר מחו"ל)
                                             .combinedClickable(
+                                                interactionSource = src,
+                                                indication = null,
                                                 onClick = { type(ch.toString()); buzz() },
                                                 onLongClick = if (ch == '0') ({ type("+"); buzz() }) else null,
                                             ),
@@ -1471,6 +1612,8 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                         }
                     }
                 }
+                val callSrc = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val eraseSrc = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 Row(
                     Modifier.padding(top = 12.dp, bottom = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -1487,17 +1630,21 @@ private fun Keypad(start: String, contacts: List<PhoneEntry>, recents: List<Phon
                     Box(
                         Modifier
                             .size(72.dp)
+                            .pressScale(callSrc)
                             .clip(CircleShape)
                             .background(G)
-                            .clickable { onCall(number) },
+                            .clickable(callSrc, androidx.compose.foundation.LocalIndication.current) { onCall(number) },
                         contentAlignment = Alignment.Center,
                     ) { Text("✆︎", color = Color.Black, fontSize = 30.sp) }
                     Box(
                         Modifier
                             .size(72.dp)
+                            .pressScale(eraseSrc, 0.14f)
                             .clip(CircleShape)
                             // הקשה: מוחקת ספרה. לחיצה ארוכה: מוחקת הכול
                             .combinedClickable(
+                                interactionSource = eraseSrc,
+                                indication = androidx.compose.foundation.LocalIndication.current,
                                 // הסמן באמצע המספר: מוחק את הספרה שלפניו
                                 onClick = { erase(); buzz() },
                                 onLongClick = { setNumber(""); buzz() },
@@ -1600,13 +1747,14 @@ private fun SearchHistory(
 @Composable
 private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, onCall: (String) -> Unit, onChanged: () -> Unit = {}, days: Boolean = false, hl: String = "",
     header: @Composable () -> Unit = {}, topPad: androidx.compose.ui.unit.Dp = 0.dp, sections: Map<Int, String> = emptyMap(),
-    openFirst: Boolean = false, searchOn: Boolean = false, onOpen: (PhoneEntry) -> Unit = {}, saved: Set<String>? = null) {
+    openFirst: Boolean = false, searchOn: Boolean = false, onOpen: (PhoneEntry) -> Unit = {}, saved: Set<String>? = null,
+    listState: androidx.compose.foundation.lazy.LazyListState, slide: TabSlide, fresh: Set<String> = emptySet(), onSelecting: (Boolean) -> Unit = {}) {
     val ctx = LocalContext.current
     if (list.isEmpty()) {
         // הלשוניות נשארות גם כשאין מה להראות
         Column(Modifier.fillMaxSize().padding(top = topPad, start = 8.dp, end = 8.dp)) {
             header()
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().weight(1f).sliding(slide), contentAlignment = Alignment.Center) {
                 Text(empty, color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(30.dp))
             }
         }
@@ -1643,7 +1791,21 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
     // בחירה של כמה שיחות למחיקה: לחיצה ארוכה על שיחה מתחילה, ואז הקשה מסמנת עוד
     var selected by remember { mutableStateOf(setOf<String>()) }
     val selecting = selected.isNotEmpty()
-    fun selKey(e: PhoneEntry) = "${e.number}|${e.date}"
+    fun selKey(e: PhoneEntry) = rowId(e)
+    androidx.compose.runtime.LaunchedEffect(selecting) { onSelecting(selecting) }
+    // שיחות שנמחקו עכשיו: השורה מחליקה הצידה, הרשימה נסגרת, ורק אז היא נטענת מחדש
+    var leaving by remember { mutableStateOf(setOf<String>()) }
+    fun slideAway(keys: Set<String>) {
+        leaving = leaving + keys
+        listScope.launch {
+            try {
+                kotlinx.coroutines.delay(500)
+            } finally {
+                leaving = leaving - keys
+                onChanged()
+            }
+        }
+    }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     androidx.activity.compose.BackHandler(enabled = selecting) { selected = emptySet() }
     val deletable = list.filter { showTime && it.date > 0 }
@@ -1686,8 +1848,9 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                         }
                         if (n > 0) {
                             Actions.toast(ctx, if (n == 1) "שיחה אחת נמחקה" else "$n שיחות נמחקו")
+                            val gone = selected
                             selected = emptySet()
-                            onChanged()
+                            slideAway(gone)
                         }
                     }
                     .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1703,7 +1866,6 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
             )
         }
     }
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // מעמעמים את שאר השורות רק כשהכרטיס הפתוח באמת נראה במסך (גללו ממנו: הרשימה חוזרת לצבע רגיל)
     val dimOthers by remember {
         androidx.compose.runtime.derivedStateOf {
@@ -1730,9 +1892,28 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
     ) {
         // הלשוניות וכפתור הזיהוי: בראש הרשימה, ונגללים יחד איתה
         item { header() }
-        items(list.size) { idx ->
+        items(list.size) { idx -> Column(Modifier.fillMaxWidth().sliding(slide)) {
             val e = list[idx]
             val key = "$idx|${e.number}|${e.date}"
+            val id = selKey(e)
+            // שיחה חדשה: השורה נפתחת (enter), ואחריה זוהר ירוק שנמוג (glow)
+            val isNew = remember(id) { id in fresh && id !in slide.opened }
+            val enter = remember(id) { androidx.compose.animation.core.Animatable(if (isNew) 0f else 1f) }
+            val glow = remember(id) { androidx.compose.animation.core.Animatable(if (isNew) 1f else 0f) }
+            if (isNew) androidx.compose.runtime.LaunchedEffect(id) {
+                slide.opened += id
+                // רגע אחרי שחוזרים למסך, כדי שיראו את זה
+                kotlinx.coroutines.delay(280)
+                launch { glow.animateTo(0f, androidx.compose.animation.core.tween(1500, delayMillis = 350)) }
+                enter.animateTo(1f, androidx.compose.animation.core.tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            }
+            // שיחה שנמחקה: קודם מחליקה הצידה (out), ואז המקום שלה נסגר (shut)
+            val out = androidx.compose.runtime.key(id) {
+                androidx.compose.animation.core.animateFloatAsState(if (id in leaving) 1f else 0f, androidx.compose.animation.core.tween(260), label = "out")
+            }
+            val shut = androidx.compose.runtime.key(id) {
+                androidx.compose.animation.core.animateFloatAsState(if (id in leaving) 1f else 0f, androidx.compose.animation.core.tween(300, delayMillis = 170), label = "shut")
+            }
             val isOpen = open == key && !selecting
             val canSel = showTime && e.date > 0
             val isSel = selKey(e) in selected
@@ -1793,13 +1974,16 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                     .layout { m, c ->
                         val gap = (2f + CARD_GAP * lift.value).dp.roundToPx()
                         val p = m.measure(c)
-                        layout(p.width, p.height + 2 * gap) { p.place(0, gap) }
+                        val full = p.height + 2 * gap
+                        layout(p.width, (full * enter.value * (1f - shut.value)).roundToInt()) { p.place(0, gap) }
                     }
                     .graphicsLayer {
                         val l = lift.value
-                        alpha = if (l > 0f) 1f else dimA.value
-                        scaleX = 1f + 0.02f * l
-                        scaleY = 1f + 0.02f * l
+                        val n = enter.value
+                        alpha = (if (l > 0f) 1f else dimA.value) * ((n - 0.3f) / 0.7f).coerceIn(0f, 1f) * (1f - out.value)
+                        scaleX = (1f + 0.02f * l) * (0.9f + 0.1f * n)
+                        scaleY = scaleX
+                        translationX = -size.width * out.value
                         shape = RoundedCornerShape(20.dp)
                         clip = true
                         shadowElevation = 14.dp.toPx() * l
@@ -1811,6 +1995,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                     .drawBehind {
                         val l = lift.value
                         if (l > 0f) drawRect(androidx.compose.ui.graphics.lerp(pageBg, cardBg, l))
+                        if (glow.value > 0f) drawRect(G.copy(alpha = 0.4f * glow.value))
                     },
             ) {
                 // הקשה לא מחייגת: פותחת מתחת חלון קטן עם פעולות
@@ -2011,7 +2196,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                                     if (PhoneBook.delete(ctx, e)) {
                                         open = null
                                         Actions.toast(ctx, "השיחה נמחקה")
-                                        onChanged()
+                                        slideAway(setOf(id))
                                     }
                                 }
                             }
@@ -2049,7 +2234,7 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
                     }
                 }
             }
-        }
+        } }
     }
     // התגית של היום נשארת צמודה למעלה בזמן גלילה (כמו בוואטסאפ): היום של השיחה הראשונה שרואים
     if (days) {

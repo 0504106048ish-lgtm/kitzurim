@@ -27,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -189,7 +188,7 @@ fun LiveHoleHero(on: Boolean, gestures: Int, pillOn: Boolean, onToggle: (Boolean
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            Switch(checked = on, onCheckedChange = onToggle)
+            SlideSwitch("hero", on, onToggle)
         }
     }
 }
@@ -219,12 +218,14 @@ fun QuickToggles(ctx: Context, onChange: () -> Unit) {
     ) {
         items.forEach { q ->
             val c = if (q.on) Neon.GreenSoft else Neon.Muted
+            val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             Row(
                 Modifier
+                    .pressScale(src)
                     .clip(RoundedCornerShape(16.dp))
                     .background(if (q.on) Neon.Green.copy(alpha = 0.08f) else Neon.Tile)
                     .border(1.dp, if (q.on) Neon.Green.copy(alpha = 0.4f) else Neon.Line, RoundedCornerShape(16.dp))
-                    .clickable {
+                    .clickable(src, androidx.compose.foundation.LocalIndication.current) {
                         q.set(!q.on)
                         Actions.toast(ctx, "${q.label} · ${if (!q.on) "דלוק" else "כבוי"}")
                         onChange()
