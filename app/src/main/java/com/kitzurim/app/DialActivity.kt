@@ -951,6 +951,8 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                 // החלקה ימינה או שמאלה על הרשימה: עוברים לשונית. השמות והירוק הולכים אחרי האצבע
                 var picking by remember { mutableStateOf(false) }
                 val canSwipe = !searching && !showHist && !picking
+                // ההחלקה נעצרה באמצע (התחילו לחפש או לבחור): השמות חוזרים למקום
+                androidx.compose.runtime.LaunchedEffect(canSwipe) { if (!canSwipe && slide.x != 0f) goTab(tab) }
                 Box(
                     Modifier
                         .weight(1f)
@@ -961,7 +963,7 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                             var raw = 0f
                             fun target() = tab + (if (raw * nextSide > 0) 1 else -1)
                             detectHorizontalDragGestures(
-                                onDragStart = { slide.job?.cancel(); speed.resetTracking(); raw = slide.x },
+                                onDragStart = { slide.job?.cancel(); speed.resetTracking(); raw = slide.x / 0.6f },
                                 onDragCancel = { goTab(tab) },
                                 onDragEnd = {
                                     val v = speed.calculateVelocity().x
