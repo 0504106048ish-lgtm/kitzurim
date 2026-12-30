@@ -988,7 +988,7 @@ private fun DialerUi(start: String, reload: Int, openPad: Boolean = false, onCal
                         shown, empty, showTime = searching || tab == 0 || tab == 3, onCall = onCall, onChanged = { changed++ },
                         days = !searching && (tab == 0 || tab == 3), hl = if (searching) splitDate(q)?.second ?: q else "",
                         openFirst = picked != null,
-                        listState = mainList, slide = slide, fresh = fresh, onSelecting = { picking = it },
+                        listState = mainList, slide = slide, fresh = fresh, searching = searching, onSelecting = { picking = it },
                         saved = savedNames?.keys,
                         searchOn = searchFocused,
                         // פתחו תוצאה מתוך חיפוש: נשמרים האיש והחיפוש
@@ -1113,6 +1113,8 @@ private class TabSlide {
     val chips = androidx.compose.runtime.mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>()
     // שורות של שיחות חדשות שכבר נפתחו בתנועה (לא חוזרים עליה כשגוללים)
     val opened = HashSet<String>()
+    // התוצאות שהיו בחיפוש עד עכשיו: רק מי שנוסף נכנס בתנועה, ומי שנשאר לא זז בכל אות
+    var hits = emptySet<String>()
 }
 
 /** מה שמחליק עם האצבע: זז הצידה ונמוג */
@@ -1750,8 +1752,13 @@ private fun SearchHistory(
 private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, onCall: (String) -> Unit, onChanged: () -> Unit = {}, days: Boolean = false, hl: String = "",
     header: @Composable () -> Unit = {}, topPad: androidx.compose.ui.unit.Dp = 0.dp, sections: Map<Int, String> = emptyMap(),
     openFirst: Boolean = false, searchOn: Boolean = false, onOpen: (PhoneEntry) -> Unit = {}, saved: Set<String>? = null,
-    listState: androidx.compose.foundation.lazy.LazyListState, slide: TabSlide, fresh: Set<String> = emptySet(), onSelecting: (Boolean) -> Unit = {}) {
+    listState: androidx.compose.foundation.lazy.LazyListState, slide: TabSlide, fresh: Set<String> = emptySet(), searching: Boolean = false, onSelecting: (Boolean) -> Unit = {}) {
     val ctx = LocalContext.current
+    val newHits = remember(list, searching) {
+        val now = if (searching) list.take(40).map { rowId(it) }.toSet() else emptySet()
+        (now - slide.hits).also { slide.hits = now }
+    }
+    val hitsAt = remember(list, searching) { android.os.SystemClock.uptimeMillis() }
     if (list.isEmpty()) {
         // הלשוניות נשארות גם כשאין מה להראות
         Column(Modifier.fillMaxSize().padding(top = topPad, start = 8.dp, end = 8.dp)) {
@@ -1894,8 +1901,21 @@ private fun EntryList(list: List<PhoneEntry>, empty: String, showTime: Boolean, 
     ) {
         // הלשוניות וכפתור הזיהוי: בראש הרשימה, ונגללים יחד איתה
         item { header() }
-        items(list.size) { idx -> Column(Modifier.fillMaxWidth().sliding(slide)) {
+        items(list.size) { idx ->
             val e = list[idx]
+            // תוצאת חיפוש חדשה: עולה למקום, אחת אחרי השנייה (לא בזמן גלילה)
+            val rise = remember(rowId(e), searching) {
+                androidx.compose.animation.core.Animatable(if (idx < 12 && rowId(e) in newHits && android.os.SystemClock.uptimeMillis() - hitsAt < 400) 0f else 1f)
+            }
+            androidx.compose.runtime.LaunchedEffect(rise) {
+                rise.animateTo(1f, androidx.compose.animation.core.tween(260, delayMillis = idx * 55, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+            }
+            Column(
+                Modifier.fillMaxWidth().sliding(slide).graphicsLayer {
+                    alpha = rise.value
+                    translationY = 14.dp.toPx() * (1f - rise.value)
+                },
+            ) {
             val key = "$idx|${e.number}|${e.date}"
             val id = selKey(e)
             // שיחה חדשה: השורה נפתחת (enter), ואחריה זוהר ירוק שנמוג (glow)
