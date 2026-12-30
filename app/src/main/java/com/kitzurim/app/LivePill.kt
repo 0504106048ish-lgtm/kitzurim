@@ -1016,13 +1016,13 @@ object LivePill {
     fun shrinkFromScreen(leave: () -> Unit) {
         // מסך השיחה כמו שהוא מתכווץ, והשם והזמן חוזרים לגלולה
         val ok = CallMorph.close(
-            shown = {
-                leave()
+            prep = {
                 smallPillNow()
-                window?.alpha = 0f
+                if (kind == "incall") window?.alpha = 0f
                 lensReveal = null
                 Lens.cancel()
             },
+            shown = leave,
             target = { if (kind == "incall") morphFrom() else null },
             pillAlpha = { a -> if (kind == "incall") window?.alpha = a },
             done = { if (kind == "incall") bg?.let { landJelly(it) } },

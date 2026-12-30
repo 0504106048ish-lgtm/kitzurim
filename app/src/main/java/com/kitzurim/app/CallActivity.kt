@@ -145,8 +145,7 @@ class CallActivity : ComponentActivity() {
                     // רק אנימציה אחת: המסך מתכווץ לחור. המסך עצמו נעלם מיד, כדי שהטלפון לא יעיף אותו גם לאייקון
                     val leave = {
                         vanish()
-                        moveTaskToBack(true)
-                        noSystemAnim()
+                        leaveQuietly()
                     }
                     if (Calls.state(Calls.main()!!) != Call.STATE_RINGING) LivePill.shrinkFromScreen(leave)
                     else { moveTaskToBack(true); noSystemAnim() }
@@ -180,7 +179,29 @@ class CallActivity : ComponentActivity() {
 
     /** המסך נעלם מיד (שקוף), כך שהאנימציה של הטלפון ("עף לאייקון") לא נראית, רק הגלולה שמתכווצת לחור */
     private fun vanish() {
-        window.attributes = window.attributes.apply { alpha = 0f }
+        window.attributes = window.attributes.apply {
+            alpha = 0f
+            // לא רואים אותו, אז גם לא חוסם הקשות על מה שמתחת
+            flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+    }
+
+    private var seeThrough = false
+    private val goBack = Runnable {
+        moveTaskToBack(true)
+        noSystemAnim()
+    }
+
+    /**
+     * יוצאים בלי שהטלפון יעיף את המסך לאייקון של קיצורים: קודם מסך השיחה נעשה שקוף ומה שמתחתיו כבר מוצג,
+     * ורק אחרי שהגלולה נחתה הוא עובר לרקע. ככה הטלפון לא רואה כאן "חזרה למסך הבית", ואין שתי אנימציות יחד.
+     */
+    private fun leaveQuietly() {
+        val locked = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
+        if (Build.VERSION.SDK_INT >= 30 && !locked && runCatching { setTranslucent(true) }.getOrDefault(false)) {
+            seeThrough = true
+            window.decorView.postDelayed(goBack, 480)
+        } else goBack.run()
     }
 
     private fun noSystemAnim() {
@@ -191,7 +212,15 @@ class CallActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // חוזרים למסך: שוב גלוי
-        if (window.attributes.alpha != 1f) window.attributes = window.attributes.apply { alpha = 1f }
+        window.decorView.removeCallbacks(goBack)
+        if (seeThrough && Build.VERSION.SDK_INT >= 30) {
+            seeThrough = false
+            runCatching { setTranslucent(false) }
+        }
+        if (window.attributes.alpha != 1f) window.attributes = window.attributes.apply {
+            alpha = 1f
+            flags = flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        }
         if (preview) return
         visible = true
         // נפתח מסך השיחה המלא (למשל מההתראה): הגלולה המהבהבת כבר לא צריכה להופיע
@@ -214,7 +243,12 @@ class CallActivity : ComponentActivity() {
         super.onPause()
         visible = false
         // יצאו מהמסך בזמן צלצול: ההתראה הקופצת חוזרת
-        if (!preview) CallNotif.update(this)
+        if (preview) return
+        // באמצע ההתכווצות לגלולה: ההתראה מתעדכנת רק אחריה, כדי לא לתקוע את התנועה
+        if (CallMorph.closing) {
+            val app = applicationContext
+            window.decorView.postDelayed({ if (Calls.main() != null) CallNotif.update(app) }, 600)
+        } else CallNotif.update(this)
     }
 
     override fun onDestroy() {

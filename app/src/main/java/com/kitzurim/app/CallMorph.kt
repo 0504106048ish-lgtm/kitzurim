@@ -80,7 +80,8 @@ internal object CallMorph {
     /** באמצע פתיחה, עד שמסך השיחה מצויר: הגלולה הקטנה לא חוזרת בינתיים */
     var opening = false
         private set
-    private var closing = false
+    var closing = false
+        private set
 
     private class Owner : LifecycleOwner, SavedStateRegistryOwner {
         private val reg = LifecycleRegistry(this)
@@ -243,8 +244,8 @@ internal object CallMorph {
         }.start()
     }
 
-    /** מהמסך המלא לגלולה. shown: התמונה מכסה את המסך, אפשר להסתיר אותו */
-    fun close(shown: () -> Unit, target: () -> MorphFrom?, pillAlpha: (Float) -> Unit, done: () -> Unit): Boolean {
+    /** מהמסך המלא לגלולה. prep: מסדר את הגלולה (מוסתרת) כבר עכשיו, כדי שלא יחכו לה. shown: התמונה מכסה את המסך, אפשר להסתיר אותו */
+    fun close(prep: () -> Unit, shown: () -> Unit, target: () -> MorphFrom?, pillAlpha: (Float) -> Unit, done: () -> Unit): Boolean {
         if (closing) return true
         // לא הוכן מראש: בלי זה היציאה הייתה מתעכבת
         if (opening || root == null || !prepare()) return false
@@ -255,6 +256,7 @@ internal object CallMorph {
         m.from = null
         m.p = 1f
         v.alpha = 1f
+        prep()
         whenDrawn(v, g) {
             shown()
             val go = {
